@@ -42,6 +42,7 @@ const prune = process.argv.includes('--prune');
 const dryRun = process.argv.includes('--dry-run');
 const siteTitle = argument('site-title', 'Document Engine');
 const hostUrl = argument('host-url', '').trim();
+const hostLabel = argument('host-label', '前往主应用').trim();
 const sourceUrl = argument('source-url', 'https://github.com/lawseekdog/lawseekdog-office').trim();
 if (!/^[a-z0-9-]+-\d+$/u.test(bucket)) throw new Error(`--bucket must be <name>-<APPID>; received ${bucket}`);
 if (!/^[a-z]+-[a-z]+$/u.test(region)) throw new Error(`--region must be a COS region; received ${region}`);
@@ -190,45 +191,177 @@ function renderEmbedIndexHtml() {
   const title = escapeHtml(siteTitle);
   const safeSource = escapeHtml(sourceUrl);
   const safeHost = hostUrl ? escapeHtml(hostUrl) : '';
-  const hostLink = safeHost ? `<a class="primary" href="${safeHost}" rel="noopener noreferrer">前往主应用</a>` : '';
+  const safeHostLabel = escapeHtml(hostLabel);
+  const hostLink = safeHost
+    ? `<div class="actions"><a class="primary" href="${safeHost}" rel="noopener noreferrer">${safeHostLabel}<span class="arrow" aria-hidden="true">↗</span></a></div>`
+    : '';
   return `<!doctype html>
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" type="image/svg+xml" href="/icons/document-light.svg" />
   <title>${title}</title>
   <style>
-    :root { color-scheme: light dark; --bg: #f6f7f9; --card: #ffffff; --ink: #181a1f; --muted: #5a6270; --line: rgba(24,26,31,0.12); --accent: #0d61f2; }
+    :root {
+      color-scheme: light dark;
+      --bg: #f5f7fa;
+      --card: #ffffff;
+      --ink: #171a1f;
+      --muted: #5c6472;
+      --subtle: #7c8594;
+      --line: rgba(23, 26, 31, 0.1);
+      --badge-bg: rgba(13, 97, 242, 0.08);
+      --badge-ink: #0d61f2;
+      --accent: #0d61f2;
+      --accent-hover: #0a53d1;
+      --shadow: 0 10px 30px rgba(15, 23, 42, 0.06), 0 1px 3px rgba(15, 23, 42, 0.04);
+    }
     @media (prefers-color-scheme: dark) {
-      :root { --bg: #15171a; --card: #1f2228; --ink: #eef1f5; --muted: #9aa3b2; --line: rgba(255,255,255,0.14); --accent: #4d8dff; }
+      :root {
+        --bg: #131519;
+        --card: #1d2026;
+        --ink: #eef1f6;
+        --muted: #9da6b5;
+        --subtle: #7c8594;
+        --line: rgba(255, 255, 255, 0.11);
+        --badge-bg: rgba(77, 141, 255, 0.14);
+        --badge-ink: #7aaaff;
+        --accent: #3b82f6;
+        --accent-hover: #2563eb;
+        --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+      }
     }
     * { box-sizing: border-box; }
-    body { margin: 0; min-height: 100vh; display: grid; place-items: center; padding: 24px; background: var(--bg); color: var(--ink); font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Segoe UI", sans-serif; }
-    main { width: 100%; max-width: 560px; padding: 28px; background: var(--card); border: 1px solid var(--line); border-radius: 12px; }
-    h1 { margin: 0 0 8px; font-size: 20px; line-height: 1.3; }
-    p { margin: 0 0 14px; color: var(--muted); }
-    .actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 20px; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      background: var(--bg);
+      color: var(--ink);
+      font: 14px/1.65 -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Segoe UI", sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+    main {
+      width: 100%;
+      max-width: 520px;
+      padding: 32px 32px 26px;
+      background: var(--card);
+      border: 1px solid var(--line);
+      border-radius: 16px;
+      box-shadow: var(--shadow);
+    }
+    .head {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+    .mark {
+      width: 40px;
+      height: 40px;
+      flex: 0 0 auto;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background: var(--badge-bg);
+      color: var(--badge-ink);
+    }
+    .title-group { min-width: 0; }
+    h1 {
+      margin: 0;
+      font-size: 19px;
+      font-weight: 600;
+      line-height: 1.3;
+      letter-spacing: -0.01em;
+    }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 4px;
+      font-size: 12px;
+      line-height: 1.2;
+      color: var(--subtle);
+    }
+    .pill::before {
+      content: "";
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: #16a34a;
+    }
+    p { margin: 0 0 8px; color: var(--muted); }
+    p.en { margin-bottom: 0; font-size: 13px; color: var(--subtle); }
+    .actions { margin-top: 22px; }
     a { color: var(--accent); text-decoration: none; }
     a:hover { text-decoration: underline; }
-    a.primary { display: inline-flex; align-items: center; height: 34px; padding: 0 14px; border-radius: 6px; background: var(--accent); color: #fff; font-weight: 500; text-decoration: none; }
-    a.secondary { display: inline-flex; align-items: center; height: 34px; padding: 0 12px; border-radius: 6px; border: 1px solid var(--line); color: var(--ink); text-decoration: none; }
-    footer { padding-top: 14px; border-top: 1px solid var(--line); font-size: 12px; color: var(--muted); }
+    a.primary {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 38px;
+      padding: 0 16px;
+      border-radius: 8px;
+      background: var(--accent);
+      color: #fff;
+      font-weight: 500;
+      text-decoration: none;
+      transition: background-color 140ms ease;
+    }
+    a.primary:hover { background: var(--accent-hover); text-decoration: none; }
+    a.primary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+    .arrow { font-size: 13px; opacity: 0.9; }
+    footer {
+      margin-top: 24px;
+      padding-top: 16px;
+      border-top: 1px solid var(--line);
+      font-size: 12px;
+      line-height: 1.6;
+      color: var(--subtle);
+    }
+    .links {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin-bottom: 10px;
+      font-size: 12.5px;
+    }
+    .links .sep { color: var(--line); user-select: none; }
     footer .tm { margin-top: 6px; }
   </style>
 </head>
 <body>
   <main>
-    <h1>${title}</h1>
-    <p>该域名仅用于文档编辑器运行时嵌入服务，不提供独立的公开站点。</p>
-    <p>This origin hosts the embedded browser document engine runtime.</p>
-    <div class="actions">
-      ${hostLink}
-      <a class="secondary" href="${safeSource}" target="_blank" rel="noopener noreferrer">开源代码（AGPL-3.0）</a>
-      <a class="secondary" href="/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>
-      <a class="secondary" href="/NOTICE" target="_blank" rel="noopener noreferrer">NOTICE</a>
+    <div class="head">
+      <div class="mark" aria-hidden="true">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
+          <polyline points="14 2 14 8 20 8"/>
+          <line x1="8" y1="13" x2="16" y2="13"/>
+          <line x1="8" y1="17" x2="13" y2="17"/>
+        </svg>
+      </div>
+      <div class="title-group">
+        <h1>${title}</h1>
+        <div class="pill">Embedded Runtime · AGPL-3.0</div>
+      </div>
     </div>
+    <p>该域名仅用于文档编辑器运行时嵌入服务，不提供独立的公开站点。</p>
+    <p class="en">This origin hosts the embedded browser document engine runtime.</p>
+    ${hostLink}
     <footer>
+      <div class="links">
+        <a href="${safeSource}" target="_blank" rel="noopener noreferrer">开源代码（AGPL-3.0）</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <a href="/LICENSE" target="_blank" rel="noopener noreferrer">LICENSE</a>
+        <span class="sep" aria-hidden="true">·</span>
+        <a href="/NOTICE" target="_blank" rel="noopener noreferrer">NOTICE</a>
+      </div>
       <div>This modified editor engine is distributed under the GNU Affero General Public License v3.0 (AGPL-3.0), WITHOUT ANY WARRANTY.</div>
       <div class="tm">ONLYOFFICE is a trademark of Ascensio System SIA. This service is not an official ONLYOFFICE product and is not affiliated with, sponsored by, or endorsed by Ascensio System SIA.</div>
     </footer>
