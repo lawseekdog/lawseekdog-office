@@ -17,9 +17,10 @@ test.describe('unified left sidebar and vertical edge tabs (guard 19)', () => {
     const docx = buildDocx(
       '正文内容',
       [
-        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>一、诉讼请求</w:t></w:r></w:p>',
+        '<w:p><w:r><w:t>民事起诉状（初稿）</w:t></w:r></w:p>',
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>一、诉讼请求</w:t></w:r></w:p>',
         '<w:p><w:r><w:t>请求依法判令被告支付合同款项。</w:t></w:r></w:p>',
-        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr><w:r><w:t>二、事实与理由</w:t></w:r></w:p>',
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:outlineLvl w:val="0"/></w:pPr><w:r><w:t>二、事实与理由</w:t></w:r></w:p>',
         '<w:p><w:r><w:t>双方于2025年签署设备采购合同。</w:t></w:r></w:p>',
       ].join(''),
     );
@@ -80,19 +81,35 @@ test.describe('unified left sidebar and vertical edge tabs (guard 19)', () => {
 
     const expanded = await ed.evaluate(() => {
       const nav = document.getElementById('left-panel-navigation')!;
+      const card = document.querySelector<HTMLElement>('#lsw .lsw-card')!;
       const rail = document.querySelector<HTMLElement>('#left-menu .tool-menu-btns')!;
       const collapse = document.getElementById('lsw-left-collapse')!;
+      const header = document.getElementById('navigation-header')!;
+      const firstItem = document.querySelector<HTMLElement>('#navigation-list .treeview > .item');
+      const notHeader = document.querySelector<HTMLElement>('#navigation-list .name.not-header');
       const navRect = nav.getBoundingClientRect();
+      const cardRect = card.getBoundingClientRect();
       return {
         navWidth: Math.round(navRect.width),
         navLeft: Math.round(navRect.left),
+        cardLeft: Math.round(cardRect.left),
         navRight: Math.round(navRect.right),
         railRight: Math.round(rail.getBoundingClientRect().right),
         collapseLeft: Math.round(collapse.getBoundingClientRect().left),
+        topGap: firstItem
+          ? Math.round(firstItem.getBoundingClientRect().top - header.getBoundingClientRect().bottom)
+          : -1,
+        notHeaderFontStyle: notHeader ? getComputedStyle(notHeader).fontStyle : null,
       };
     });
     expect(expanded.navWidth).toBeGreaterThan(180);
     expect(expanded.navLeft).toBeLessThanOrEqual(16);
+    expect(Math.abs(expanded.cardLeft - expanded.navLeft)).toBeLessThanOrEqual(1);
+    expect(expanded.topGap).toBeGreaterThanOrEqual(0);
+    expect(expanded.topGap).toBeLessThanOrEqual(16);
+    if (expanded.notHeaderFontStyle !== null) {
+      expect(expanded.notHeaderFontStyle).toBe('normal');
+    }
     expect(expanded.railRight).toBeLessThanOrEqual(0);
     expect(Math.abs(expanded.collapseLeft - expanded.navRight)).toBeLessThanOrEqual(2);
 
@@ -128,6 +145,123 @@ test.describe('unified left sidebar and vertical edge tabs (guard 19)', () => {
         })),
       )
       .toEqual({ open: false, leftMenuWidth: 0 });
+  });
+
+  test('Word (.docx): outline click anchors heading near top of viewport with aligned toolbar and clean tree styling', async ({
+    page,
+  }, testInfo) => {
+    const filler = (label: string, count: number) =>
+      Array.from(
+        { length: count },
+        (_, i) =>
+          `<w:p><w:r><w:t>${label}第${i + 1}段：原告与被告之间关于借款本金、利息标准、担保责任期间及诉讼时效中断事实的详细说明与证据对照记录。</w:t></w:r></w:p>`,
+      ).join('');
+    const h1 = (text: string) =>
+      `<w:p><w:pPr><w:pStyle w:val="Heading1"/><w:outlineLvl w:val="0"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>${text}</w:t></w:r></w:p>`;
+    const h2 = (text: string) =>
+      `<w:p><w:pPr><w:pStyle w:val="Heading2"/><w:outlineLvl w:val="1"/></w:pPr><w:r><w:rPr><w:b/></w:rPr><w:t>${text}</w:t></w:r></w:p>`;
+    const docx = buildDocx(
+      '法律分析备忘录',
+      [
+        '<w:p><w:r><w:t>关于民间借贷纠纷案件的法律分析意见</w:t></w:r></w:p>',
+        h1('核心结论'),
+        filler('核心结论', 10),
+        h1('一、案件概况'),
+        filler('案件概况', 4),
+        h2('（一）当事人'),
+        filler('当事人信息', 10),
+        h2('（二）三笔借款'),
+        filler('借款明细', 10),
+        h1('二、事实梳理与时间线'),
+        filler('时间线', 10),
+        h1('三、争议焦点分析'),
+        h2('（一）借贷关系成立与本金范围'),
+        filler('争议焦点', 12),
+      ].join(''),
+    );
+
+    const ed = await openCompact(page, 'long-outline.docx', docx, 'documenteditor');
+    await ed.locator('#lsw-outline').click();
+    await expect.poll(() => ed.locator('#navigation-list .treeview > .item').count()).toBeGreaterThanOrEqual(7);
+
+    // Click a heading near the bottom of page 1 and verify it anchors near the upper viewport rather than bottom edge.
+    const partyItem = ed.locator('#navigation-list .treeview > .item', { hasText: '（一）当事人' }).first();
+    await partyItem.click();
+
+    const measureHeadingViewportY = async () =>
+      ed.evaluate(() => {
+        const w = window as unknown as {
+          AscCommon?: { AscBrowser?: { retinaPixelRatio?: number } };
+          Asc?: {
+            editor?: {
+              asc_GetDocumentOutlineManager?: () => {
+                get_CurrentPosition?: () => number;
+                GetDestinationXY?: (idx: number) => { Y: number; PageNum: number } | null;
+              };
+              WordControl?: {
+                m_oLogicDocument?: {
+                  GetCurrentParagraph?: () => { GetStartPosXY?: () => { Y: number; PageNum: number } | null } | null;
+                };
+                m_oDrawingDocument?: {
+                  ConvertCoordsToCursor2?: (
+                    x: number,
+                    y: number,
+                    page: number,
+                  ) => { X: number; Y: number; Error?: boolean };
+                };
+                m_oEditor?: { HtmlElement?: { height?: number } };
+                GetVerticalScrollTo?: (y: number, page: number) => number;
+              };
+            };
+          };
+        };
+        const editor = w.Asc?.editor;
+        const ctrl = editor?.WordControl;
+        const mgr = editor?.asc_GetDocumentOutlineManager?.();
+        const pos = mgr?.get_CurrentPosition?.() ?? -1;
+        const xy =
+          (pos >= 0 ? mgr?.GetDestinationXY?.(pos) : null) ??
+          ctrl?.m_oLogicDocument?.GetCurrentParagraph?.()?.GetStartPosXY?.() ??
+          null;
+        if (!ctrl || !xy) return null;
+        const cursor = ctrl.m_oDrawingDocument?.ConvertCoordsToCursor2?.(0, xy.Y, xy.PageNum);
+        const ratio = w.AscCommon?.AscBrowser?.retinaPixelRatio ?? 1;
+        const viewHeight = (ctrl.m_oEditor?.HtmlElement?.height ?? 0) / ratio;
+        return {
+          page: xy.PageNum,
+          viewportY: cursor && !cursor.Error ? Math.round(cursor.Y) : null,
+          viewHeight: Math.round(viewHeight),
+        };
+      });
+
+    await expect
+      .poll(async () => {
+        const m = await measureHeadingViewportY();
+        return m && m.viewportY !== null ? m.viewportY : 9999;
+      })
+      .toBeLessThanOrEqual(160);
+    const partyMetrics = await measureHeadingViewportY();
+    expect(partyMetrics).not.toBeNull();
+    expect(partyMetrics!.viewportY!).toBeGreaterThanOrEqual(20);
+    expect(partyMetrics!.viewportY!).toBeLessThanOrEqual(160);
+
+    await page.screenshot({ path: testInfo.outputPath('word-outline-anchor.png') });
+
+    // Click a page-2+ heading and verify it also anchors cleanly near the top of the viewport.
+    const disputeItem = ed.locator('#navigation-list .treeview > .item', { hasText: '三、争议焦点分析' }).first();
+    await disputeItem.click();
+    await expect
+      .poll(async () => {
+        const m = await measureHeadingViewportY();
+        return m && m.viewportY !== null ? m.viewportY : 9999;
+      })
+      .toBeLessThanOrEqual(160);
+    const disputeMetrics = await measureHeadingViewportY();
+    expect(disputeMetrics).not.toBeNull();
+    expect(disputeMetrics!.viewportY!).toBeGreaterThanOrEqual(20);
+    expect(disputeMetrics!.viewportY!).toBeLessThanOrEqual(160);
+
+    await page.screenshot({ path: testInfo.outputPath('word-outline-anchor-p2.png') });
   });
 
   test('Slides (.pptx): no 40px icon rail, thumbnails collapse to vertical 幻灯片 tab and expand cleanly', async ({

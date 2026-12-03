@@ -467,7 +467,7 @@ body.theme-type-dark { --lsw-fg: 255, 255, 255; --lsw-ink: rgba(255, 255, 255, 0
 const BLUE = '#0d61f2';
 
 const CSS = `
-${PALETTE_CSS}body.lsd-compact #toolbar { height: auto !important; min-height: 0 !important; background: var(--lsw-bg) !important; border: 0 !important; }
+${PALETTE_CSS}body.lsd-compact #toolbar { height: auto !important; min-height: 0 !important; padding: 0 !important; --layout-padding-toolbar: 0 !important; background: var(--lsw-bg) !important; border: 0 !important; }
 body.lsd-compact #toolbar > .toolbar { position: fixed !important; left: -40000px !important; top: 0 !important; width: 2800px !important; visibility: visible !important; }
 /* Every vendor panel stays displayed off screen: a menu opened from a hidden panel would not show. */
 body.lsd-compact #toolbar > .toolbar section.panel { display: flex !important; }
@@ -628,7 +628,21 @@ body.lsd-compact #navigation-box #navigation-header { display: flex; align-items
 body.lsd-compact #navigation-box #navigation-header label { margin: 0 !important; flex: 1 1 auto; min-width: 0; font-size: 13px !important; font-weight: 600 !important; color: ${INK} !important; }
 body.lsd-compact #navigation-box #navigation-header #navigation-btn-settings { order: 1; float: none !important; }
 body.lsd-compact #navigation-box #navigation-header #navigation-btn-close { order: 2; float: none !important; margin-left: 2px !important; }
-body.lsd-compact #navigation-box #navigation-list { top: 40px !important; }
+body.lsd-compact #navigation-box #navigation-list { top: 0 !important; padding-top: 40px !important; box-sizing: border-box !important; }
+body.lsd-compact #navigation-box #navigation-list .treeview { padding: 6px 12px 12px 6px !important; box-sizing: border-box !important; font-family: ${FONT_STACK} !important; }
+body.lsd-compact #navigation-box #navigation-list .treeview > .item { position: relative !important; border-radius: 6px !important; margin: 1px 0 !important; transition: background-color 120ms ease, color 120ms ease; }
+body.lsd-compact #navigation-box #navigation-list .treeview > .item:hover,
+body.lsd-compact #navigation-box #navigation-list .treeview > .item.over { background-color: var(--lsw-hover) !important; }
+body.lsd-compact #navigation-box #navigation-list .treeview > .item.selected { background-color: rgba(13, 97, 242, 0.09) !important; color: ${BLUE} !important; }
+body.lsd-compact #navigation-box #navigation-list .treeview > .item.selected .name,
+body.lsd-compact #navigation-box #navigation-list .treeview > .item.selected .name.not-header { color: ${BLUE} !important; font-weight: 500 !important; }
+body.lsd-compact #navigation-box #navigation-list .treeview .tree-item { min-height: 30px !important; padding-right: 10px !important; box-sizing: border-box !important; }
+body.lsd-compact #navigation-box #navigation-list .treeview .tree-caret { top: 3px !important; opacity: 0.65; }
+body.lsd-compact #navigation-box #navigation-list .treeview .tree-item .name { padding: 5px 0 !important; font-family: ${FONT_STACK} !important; font-size: 13px !important; line-height: 1.45 !important; letter-spacing: 0.01em; color: rgba(var(--lsw-fg), 0.78); }
+body.lsd-compact #navigation-box #navigation-list .treeview .tree-item[style*="padding-left: 24px"] .name:not(.not-header) { font-weight: 500; color: ${INK}; }
+body.lsd-compact #navigation-box #navigation-list.small .treeview .tree-item .name { font-size: 12px !important; }
+body.lsd-compact #navigation-box #navigation-list.large .treeview .tree-item .name { font-size: 14px !important; }
+body.lsd-compact #navigation-box #navigation-list .name.not-header { font-style: normal !important; font-size: 12px !important; font-weight: 400 !important; color: rgba(var(--lsw-fg), 0.5) !important; }
 .lsw-edge-tab { position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: 2147482000; display: flex; align-items: center; justify-content: center; width: 26px; min-height: 56px; padding: 10px 4px; box-sizing: border-box; background: var(--lsw-tab); border: 1px solid ${RULE}; border-left: 0; border-radius: 0 6px 6px 0; color: rgba(var(--lsw-fg), 0.56); font: 500 12px/16px ${FONT_STACK}; writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 2px; cursor: pointer; user-select: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
 .lsw-edge-tab:hover { background: var(--lsw-surface); border-color: ${LINE}; color: ${INK}; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); }
 .lsw-edge-tab:focus-visible { outline: 2px solid ${BLUE}; outline-offset: -2px; }
@@ -740,7 +754,7 @@ const earlyCss = (mode: Mode): string => {
 #loading-mask { background: var(--lsw-bg) !important; }
 #loading-mask::before { ${card} }
 #loading-mask > .placeholder { margin-top: ${h + 24}px !important; }
-#toolbar { height: ${h}px !important; min-height: ${h}px !important; overflow: hidden !important; background: var(--lsw-bg) !important; border: 0 !important; }
+#toolbar { height: ${h}px !important; min-height: ${h}px !important; padding: 0 !important; --layout-padding-toolbar: 0 !important; overflow: hidden !important; background: var(--lsw-bg) !important; border: 0 !important; }
 body:not(.lsd-compact) #toolbar::before { ${card} }
 #toolbar > .toolbar { position: fixed !important; left: -40000px !important; top: 0 !important; width: 2800px !important; }
 body:not(.lsd-compact-left-panel-open) #left-menu { width: 0 !important; min-width: 0 !important; border: 0 !important; overflow: hidden !important; }
@@ -3395,6 +3409,107 @@ export function installCompactChrome(win: Window): boolean {
     outline.setAttribute('aria-label', '展开大纲');
     outline.addEventListener('click', () => openLeftPanelByButton('left-btn-navigation', outlineOpen));
     doc.body.appendChild(outline);
+
+    // Anchor clicked outline headings near the top of the viewport instead of leaving them at the bottom edge.
+    type OutlineXY = { Y: number; PageNum: number };
+    type OutlineManager = {
+      get_CurrentPosition?: () => number;
+      GetDestinationXY?: (index: number) => OutlineXY | null;
+    };
+    type WordScrollControl = {
+      m_oLogicDocument?: {
+        GetCurrentParagraph?: () => { GetStartPosXY?: () => OutlineXY | null } | null;
+      };
+      m_oDrawingDocument?: { m_lCountCalculatePages?: number };
+      m_oEditor?: { HtmlElement?: { height?: number } };
+      m_oScrollVerApi?: { scrollToY?: (y: number, silent: boolean) => void };
+      m_dScrollY_max?: number;
+      m_dDocumentHeight?: number;
+      m_bIsUpdateTargetNoAttack?: boolean;
+      GetVerticalScrollTo?: (y: number, page: number) => number;
+      OnScroll?: () => void;
+    };
+    let anchorTimer: number | undefined;
+    const scrollOutlineHeadingNearTop = (itemIndex: number, isBeginning: boolean, tries = 8) => {
+      try {
+        const editorApi = ((win as unknown as { Asc?: { editor?: unknown } }).Asc?.editor ?? api()) as
+          | {
+              asc_GetDocumentOutlineManager?: () => OutlineManager | null;
+              WordControl?: WordScrollControl;
+            }
+          | undefined;
+        const ctrl = editorApi?.WordControl;
+        if (!ctrl || !ctrl.m_oScrollVerApi?.scrollToY) return;
+        if (isBeginning) {
+          ctrl.m_bIsUpdateTargetNoAttack = true;
+          ctrl.m_oScrollVerApi.scrollToY(0, false);
+          ctrl.OnScroll?.();
+          return;
+        }
+        if (typeof ctrl.GetVerticalScrollTo !== 'function') return;
+        const outlineMgr = editorApi.asc_GetDocumentOutlineManager?.() ?? null;
+        const currentPos = outlineMgr?.get_CurrentPosition?.();
+        const xy =
+          (itemIndex >= 0 ? outlineMgr?.GetDestinationXY?.(itemIndex) : null) ??
+          (typeof currentPos === 'number' && currentPos >= 0 ? outlineMgr?.GetDestinationXY?.(currentPos) : null) ??
+          ctrl.m_oLogicDocument?.GetCurrentParagraph?.()?.GetStartPosXY?.() ??
+          null;
+        if (!xy || typeof xy.Y !== 'number' || !Number.isFinite(xy.Y)) {
+          if (tries > 1) {
+            anchorTimer = win.setTimeout(() => scrollOutlineHeadingNearTop(itemIndex, false, tries - 1), 80);
+          }
+          return;
+        }
+        const totalPages = ctrl.m_oDrawingDocument?.m_lCountCalculatePages ?? 0;
+        if (totalPages > 0 && xy.PageNum >= totalPages) {
+          if (tries > 1) {
+            anchorTimer = win.setTimeout(() => scrollOutlineHeadingNearTop(itemIndex, false, tries - 1), 80);
+          }
+          return;
+        }
+        const ratio =
+          (win as unknown as { AscCommon?: { AscBrowser?: { retinaPixelRatio?: number } } }).AscCommon?.AscBrowser
+            ?.retinaPixelRatio ?? 1;
+        const view = (ctrl.m_oEditor?.HtmlElement?.height ?? 0) / ratio;
+        const docHeight = ctrl.m_dDocumentHeight ?? 0;
+        const maxScroll = ctrl.m_dScrollY_max ?? 0;
+        const range = docHeight - view;
+        if (!(range > 0) || !(maxScroll > 0)) return;
+        const topOffset = Math.min(96, Math.max(40, Math.round(view * 0.1)));
+        const target = Math.max(0, Math.min(range, ctrl.GetVerticalScrollTo(xy.Y, xy.PageNum) - topOffset));
+        ctrl.m_bIsUpdateTargetNoAttack = true;
+        ctrl.m_oScrollVerApi.scrollToY(Math.round((target * maxScroll) / range), false);
+        ctrl.OnScroll?.();
+      } catch {
+        /* outline anchor positioning is best effort */
+      }
+    };
+    const bindOutlineAnchor = () => {
+      const list = doc.getElementById('navigation-list') as (HTMLElement & { __lswAnchorBound?: boolean }) | null;
+      if (!list || list.__lswAnchorBound) return;
+      list.__lswAnchorBound = true;
+      list.addEventListener(
+        'click',
+        (e) => {
+          const target = e.target as Element | null;
+          if (!target || target.closest('.tree-caret')) return;
+          const item = target.closest('.item');
+          if (!item) return;
+          const items = Array.from(list.querySelectorAll('.treeview > .item'));
+          const itemIndex = items.indexOf(item);
+          const isBeginning = item.querySelector('.not-header') !== null;
+          if (anchorTimer !== undefined) win.clearTimeout(anchorTimer);
+          win.requestAnimationFrame(() => {
+            anchorTimer = win.setTimeout(() => scrollOutlineHeadingNearTop(itemIndex, isBeginning), 50);
+          });
+        },
+        true,
+      );
+    };
+    bindOutlineAnchor();
+    if (leftMenu) {
+      new Observer(() => bindOutlineAnchor()).observe(leftMenu, { childList: true, subtree: true });
+    }
   }
   if (app === 'PE') {
     const thumbsTab = el('button', 'lsw-edge-tab', '幻灯片');
