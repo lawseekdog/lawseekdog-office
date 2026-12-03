@@ -1,13 +1,11 @@
 # CLAUDE.md — document 项目指南
 
-> **lawseekdog fork（2026-11-18 起）**：本仓库是 lawseekdog 的文档引擎，基于
-> ranuts/document 分叉，AGPL-3.0。在上游之上加了 `lib/lawseekdog/`：`office:*` 消息协议、
-> Word / 表格 / 演示三套工具（`doc_*` / `sheet_*` / `slide_*`，经 Builder API 在编辑器内执行）、
-> 助手修改记录（Word 按修订、署名助手，可整批采纳或撤销）、选区推送、保存前的内容丢失检测。
-> 协议与引擎坑点见 [docs/lawseekdog-office-protocol.md](docs/lawseekdog-office-protocol.md)；
-> 用例 `test/unit/lawseekdog-tools.test.ts`、`test/e2e/office-tools.spec.ts`。宿主（lawseekdog
-> 前端）只经 postMessage 与引擎通信，不进入编辑器 frame。上游的提交流程、CI 与部署说明
-> （Cloudflare Pages 等）只对上游适用，本仓库按 lawseekdog 的流程。
+> **lawseekdog fork（2026-11-18 起）**：本仓库是基于 ranuts/document 的 AGPL-3.0 派生分支。
+> 在上游之上加了 `lib/lawseekdog/`（`office:*` 消息协议、Word / 表格 / 演示三套文档工具、
+> 修订追踪与保存前内容丢失检测）以及 `ui=compact` 紧凑嵌入皮肤。用例见
+> `test/unit/lawseekdog-tools.test.ts`、`test/e2e/office-tools.spec.ts`。宿主仅经
+> postMessage 与引擎通信，不进入编辑器 frame。上游的提交流程、CI 与部署说明（Cloudflare Pages
+> 等）只对上游适用。
 
 ## 项目概述
 

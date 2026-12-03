@@ -25,7 +25,7 @@ test.describe('the embedded font field opens a compact font list (guard 19)', ()
       // The spreadsheet ribbon is where the vendor list was clipped to a row.
       await context.addInitScript(() => {
         try {
-          localStorage.setItem('lsd-wb-toolbar-mode', 'ribbon');
+          localStorage.setItem('lsd-compact-toolbar-mode', 'ribbon');
         } catch {
           /* storage may be unavailable */
         }

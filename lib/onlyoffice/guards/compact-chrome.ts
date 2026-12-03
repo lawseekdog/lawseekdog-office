@@ -25,8 +25,8 @@ import { FONT_FACES } from '../font-faces.generated';
 type App = 'DE' | 'SSE' | 'PE';
 type Mode = 'minimal' | 'ribbon' | 'hidden';
 
-const STYLE_ID = 'lsd-wb-chrome-css';
-const MODE_KEY = 'lsd-wb-toolbar-mode';
+const STYLE_ID = 'lsd-compact-chrome-css';
+const MODE_KEY = 'lsd-compact-toolbar-mode';
 const FLAG = '__lsdCompactChrome';
 
 /** A token of a hand-laid layout: a vendor slot id, a divider `|`, or one of the chrome's own controls. */
@@ -467,10 +467,10 @@ body.theme-type-dark { --lsw-fg: 255, 255, 255; --lsw-ink: rgba(255, 255, 255, 0
 const BLUE = '#0d61f2';
 
 const CSS = `
-${PALETTE_CSS}body.lsd-wb #toolbar { height: auto !important; min-height: 0 !important; background: var(--lsw-bg) !important; border: 0 !important; }
-body.lsd-wb #toolbar > .toolbar { position: fixed !important; left: -40000px !important; top: 0 !important; width: 2800px !important; visibility: visible !important; }
+${PALETTE_CSS}body.lsd-compact #toolbar { height: auto !important; min-height: 0 !important; background: var(--lsw-bg) !important; border: 0 !important; }
+body.lsd-compact #toolbar > .toolbar { position: fixed !important; left: -40000px !important; top: 0 !important; width: 2800px !important; visibility: visible !important; }
 /* Every vendor panel stays displayed off screen: a menu opened from a hidden panel would not show. */
-body.lsd-wb #toolbar > .toolbar section.panel { display: flex !important; }
+body.lsd-compact #toolbar > .toolbar section.panel { display: flex !important; }
 #lsw { font-family: ${FONT_STACK}; color: ${INK}; background: var(--lsw-bg); padding: 0 8px; user-select: none; -webkit-font-smoothing: antialiased; }
 #lsw * { box-sizing: border-box; }
 #lsw[data-mode="hidden"] { display: none; }
@@ -582,57 +582,65 @@ body.lsd-wb #toolbar > .toolbar section.panel { display: flex !important; }
 .lsw-dialog .lsw-dialog-ok { height: 32px; min-width: 72px; padding: 0 16px; border: 0; border-radius: 6px; background: ${BLUE}; color: #fff; font: 13px/32px ${FONT_STACK}; cursor: pointer; }
 
 /* The vendor's own menus, dialogs and context menu, styled for compact chrome. */
-body.lsd-wb .dropdown-menu { border: 1px solid ${LINE} !important; border-radius: 4px !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; padding: 8px 0 !important; background: var(--lsw-surface) !important; font-family: ${FONT_STACK} !important; }
-body.lsd-wb .dropdown-menu > li > a { font-size: 12px !important; line-height: 16px !important; padding: 7px 16px 7px 28px !important; color: ${INK} !important; }
-body.lsd-wb .dropdown-menu > li > a:hover, body.lsd-wb .dropdown-menu > li > a:focus, body.lsd-wb .dropdown-menu > li.over > a { background: var(--lsw-hover) !important; color: ${INK} !important; }
-body.lsd-wb .dropdown-menu > li.divider { background: ${RULE} !important; margin: 4px 0 !important; }
-body.lsd-wb .asc-window { border-radius: 8px !important; border: 1px solid ${LINE} !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; font-family: ${FONT_STACK} !important; }
-body.lsd-wb .asc-window .header { background: var(--lsw-surface) !important; border-bottom: 1px solid ${RULE} !important; border-radius: 8px 8px 0 0 !important; font-size: 14px !important; font-weight: 600 !important; color: ${INK} !important; }
-body.lsd-wb .asc-window .btn.primary { background: ${BLUE} !important; border-color: ${BLUE} !important; color: #fff !important; }
-body.lsd-wb .asc-window .btn { border-radius: 4px !important; font-family: ${FONT_STACK} !important; }
-body.lsd-wb .asc-window .body, body.lsd-wb .asc-window .box { font-family: ${FONT_STACK} !important; color: ${INK}; }
-body.lsd-wb .asc-window label, body.lsd-wb .asc-window .input-label, body.lsd-wb .asc-window .settings-panel label { font-size: 12px !important; color: ${INK} !important; }
-body.lsd-wb .asc-window .form-control, body.lsd-wb .asc-window input[type="text"] { height: 24px !important; border: 1px solid ${LINE} !important; border-radius: 2px !important; box-shadow: none !important; font-size: 12px !important; }
-body.lsd-wb .asc-window .form-control:focus, body.lsd-wb .asc-window input[type="text"]:focus { border-color: ${BLUE} !important; }
-body.lsd-wb .asc-window .footer .btn, body.lsd-wb .asc-window .footer button { height: 28px !important; min-width: 72px; font-size: 12px !important; border-radius: 4px !important; }
-body.lsd-wb .asc-window .footer .btn:not(.primary) { background: var(--lsw-surface) !important; border: 1px solid ${LINE} !important; color: ${INK} !important; }
-body.lsd-wb .asc-window .tool.close { opacity: .64; }
-body.lsd-wb .tooltip .tooltip-inner { font-family: ${FONT_STACK}; font-size: 12px; border-radius: 4px; }
+body.lsd-compact .dropdown-menu { border: 1px solid ${LINE} !important; border-radius: 4px !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; padding: 8px 0 !important; background: var(--lsw-surface) !important; font-family: ${FONT_STACK} !important; }
+body.lsd-compact .dropdown-menu > li > a { font-size: 12px !important; line-height: 16px !important; padding: 7px 16px 7px 28px !important; color: ${INK} !important; }
+body.lsd-compact .dropdown-menu > li > a:hover, body.lsd-compact .dropdown-menu > li > a:focus, body.lsd-compact .dropdown-menu > li.over > a { background: var(--lsw-hover) !important; color: ${INK} !important; }
+body.lsd-compact .dropdown-menu > li.divider { background: ${RULE} !important; margin: 4px 0 !important; }
+body.lsd-compact .asc-window { border-radius: 8px !important; border: 1px solid ${LINE} !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; font-family: ${FONT_STACK} !important; }
+body.lsd-compact .asc-window .header { background: var(--lsw-surface) !important; border-bottom: 1px solid ${RULE} !important; border-radius: 8px 8px 0 0 !important; font-size: 14px !important; font-weight: 600 !important; color: ${INK} !important; }
+body.lsd-compact .asc-window .btn.primary { background: ${BLUE} !important; border-color: ${BLUE} !important; color: #fff !important; }
+body.lsd-compact .asc-window .btn { border-radius: 4px !important; font-family: ${FONT_STACK} !important; }
+body.lsd-compact .asc-window .body, body.lsd-compact .asc-window .box { font-family: ${FONT_STACK} !important; color: ${INK}; }
+body.lsd-compact .asc-window label, body.lsd-compact .asc-window .input-label, body.lsd-compact .asc-window .settings-panel label { font-size: 12px !important; color: ${INK} !important; }
+body.lsd-compact .asc-window .form-control, body.lsd-compact .asc-window input[type="text"] { height: 24px !important; border: 1px solid ${LINE} !important; border-radius: 2px !important; box-shadow: none !important; font-size: 12px !important; }
+body.lsd-compact .asc-window .form-control:focus, body.lsd-compact .asc-window input[type="text"]:focus { border-color: ${BLUE} !important; }
+body.lsd-compact .asc-window .footer .btn, body.lsd-compact .asc-window .footer button { height: 28px !important; min-width: 72px; font-size: 12px !important; border-radius: 4px !important; }
+body.lsd-compact .asc-window .footer .btn:not(.primary) { background: var(--lsw-surface) !important; border: 1px solid ${LINE} !important; color: ${INK} !important; }
+body.lsd-compact .asc-window .tool.close { opacity: .64; }
+body.lsd-compact .tooltip .tooltip-inner { font-family: ${FONT_STACK}; font-size: 12px; border-radius: 4px; }
 
 /* Status bar: 32 high, white, a hairline on top; pages, words and zoom. */
-body.lsd-wb #statusbar { height: 32px !important; background: var(--lsw-surface) !important; border-top: 1px solid ${RULE} !important; font-family: ${FONT_STACK} !important; }
-body.lsd-wb #statusbar, body.lsd-wb #statusbar label, body.lsd-wb #statusbar .label, body.lsd-wb #statusbar button { color: rgba(var(--lsw-fg), 0.64) !important; font-size: 12px !important; }
-body.lsd-wb #statusbar .separator, body.lsd-wb [data-layout-name="statusBar-textLang"], body.lsd-wb [data-layout-name="statusBar-docLang"],
-body.lsd-wb [data-layout-name="statusBar-actionStatus"], body.lsd-wb #label-action,
-body.lsd-wb #btn-doc-spell, body.lsd-wb #btn-doc-lang, body.lsd-wb #btn-cnt-lang, body.lsd-wb #status-btn-select-tool,
-body.lsd-wb #status-btn-hand-tool { display: none !important; }
-body.lsd-wb #statusbar .btn-toolbar:hover { background: rgba(var(--lsw-fg), 0.04) !important; }
-body.lsd-wb #box-doc-name, body.lsd-wb [data-layout-name="header-editMode"] { display: none !important; }
+body.lsd-compact #statusbar { height: 32px !important; background: var(--lsw-surface) !important; border-top: 1px solid ${RULE} !important; font-family: ${FONT_STACK} !important; }
+body.lsd-compact #statusbar, body.lsd-compact #statusbar label, body.lsd-compact #statusbar .label, body.lsd-compact #statusbar button { color: rgba(var(--lsw-fg), 0.64) !important; font-size: 12px !important; }
+body.lsd-compact #statusbar .separator, body.lsd-compact [data-layout-name="statusBar-textLang"], body.lsd-compact [data-layout-name="statusBar-docLang"],
+body.lsd-compact [data-layout-name="statusBar-actionStatus"], body.lsd-compact #label-action,
+body.lsd-compact #btn-doc-spell, body.lsd-compact #btn-doc-lang, body.lsd-compact #btn-cnt-lang, body.lsd-compact #status-btn-select-tool,
+body.lsd-compact #status-btn-hand-tool { display: none !important; }
+body.lsd-compact #statusbar .btn-toolbar:hover { background: rgba(var(--lsw-fg), 0.04) !important; }
+body.lsd-compact #box-doc-name, body.lsd-compact [data-layout-name="header-editMode"] { display: none !important; }
+body.lsd-compact #about-menu-panel { left: 0 !important; padding-right: 0 !important; z-index: 2147482900 !important; background: var(--lsw-surface) !important; color: ${INK} !important; font-family: ${FONT_STACK} !important; overflow: auto !important; }
+body.lsd-compact #about-menu-panel #oo-source-notice { max-width: 680px; margin: 16px auto 0; padding: 16px 24px !important; border-top: 1px solid ${RULE}; text-align: center; }
+body.lsd-compact #about-menu-panel a { color: ${BLUE} !important; }
+body.lsd-compact.lsd-compact-about-open #lsw-outline, body.lsd-compact.lsd-compact-about-open #lsw-thumbs-tab, body.lsd-compact.lsd-compact-about-open #lsw-left-collapse { display: none !important; }
+#lsw-about-close { position: absolute; top: 14px; right: 16px; z-index: 10; height: 28px; padding: 0 12px; border: 1px solid ${LINE}; border-radius: 6px; background: var(--lsw-surface); color: ${INK}; font: 12px/26px ${FONT_STACK}; cursor: pointer; }
+#lsw-about-close:hover { background: var(--lsw-hover); }
+#lsw-about-btn { display: inline-flex; align-items: center; height: 22px; margin-left: 8px; padding: 0 6px; border: 0; border-radius: 4px; background: transparent; color: rgba(var(--lsw-fg), 0.56) !important; font: 12px/22px ${FONT_STACK}; cursor: pointer; white-space: nowrap; flex: 0 0 auto; }
+#lsw-about-btn:hover { background: var(--lsw-hover); color: ${INK} !important; }
 
 /* Side panels: unified chrome across Word/Slides/Sheets without a dedicated 40px left icon column. */
-body.lsd-wb #left-menu .tool-menu-btns { position: fixed !important; left: -40000px !important; top: 0 !important; width: 40px !important; border: 0 !important; }
-body.lsd-wb #left-menu .left-panel { padding: 6px 4px 8px 8px !important; --layout-padding-left-panel: 6px 4px 8px 8px !important; border-right: 0 none !important; background: var(--lsw-bg) !important; }
-body.lsd-wb #left-panel-history { left: 0 !important; padding-left: 0 !important; }
-body.lsd-wb:not(.lsd-wb-left-panel-open) #left-menu { width: 0 !important; min-width: 0 !important; border: 0 !important; overflow: hidden !important; }
-body.lsd-wb:not(.lsd-wb-left-panel-open) #left-menu + .layout-resizer { display: none !important; }
-body.lsd-wb #left-panel-navigation, body.lsd-wb #left-panel-search, body.lsd-wb #left-panel-comments, body.lsd-wb #left-panel-thumbnails, body.lsd-wb #left-panel-spellcheck { font-family: ${FONT_STACK}; }
-body.lsd-wb #navigation-box #navigation-header { display: flex; align-items: center; gap: 4px; height: 40px !important; padding: 8px 10px 8px 14px !important; box-sizing: border-box; border-bottom: 1px solid ${RULE} !important; }
-body.lsd-wb #navigation-box #navigation-header label { margin: 0 !important; flex: 1 1 auto; min-width: 0; font-size: 13px !important; font-weight: 600 !important; color: ${INK} !important; }
-body.lsd-wb #navigation-box #navigation-header #navigation-btn-settings { order: 1; float: none !important; }
-body.lsd-wb #navigation-box #navigation-header #navigation-btn-close { order: 2; float: none !important; margin-left: 2px !important; }
-body.lsd-wb #navigation-box #navigation-list { top: 40px !important; }
+body.lsd-compact #left-menu .tool-menu-btns { position: fixed !important; left: -40000px !important; top: 0 !important; width: 40px !important; border: 0 !important; }
+body.lsd-compact #left-menu .left-panel { padding: 6px 4px 8px 8px !important; --layout-padding-left-panel: 6px 4px 8px 8px !important; border-right: 0 none !important; background: var(--lsw-bg) !important; }
+body.lsd-compact #left-panel-history { left: 0 !important; padding-left: 0 !important; }
+body.lsd-compact:not(.lsd-compact-left-panel-open) #left-menu { width: 0 !important; min-width: 0 !important; border: 0 !important; overflow: hidden !important; }
+body.lsd-compact:not(.lsd-compact-left-panel-open) #left-menu + .layout-resizer { display: none !important; }
+body.lsd-compact #left-panel-navigation, body.lsd-compact #left-panel-search, body.lsd-compact #left-panel-comments, body.lsd-compact #left-panel-thumbnails, body.lsd-compact #left-panel-spellcheck { font-family: ${FONT_STACK}; }
+body.lsd-compact #navigation-box #navigation-header { display: flex; align-items: center; gap: 4px; height: 40px !important; padding: 8px 10px 8px 14px !important; box-sizing: border-box; border-bottom: 1px solid ${RULE} !important; }
+body.lsd-compact #navigation-box #navigation-header label { margin: 0 !important; flex: 1 1 auto; min-width: 0; font-size: 13px !important; font-weight: 600 !important; color: ${INK} !important; }
+body.lsd-compact #navigation-box #navigation-header #navigation-btn-settings { order: 1; float: none !important; }
+body.lsd-compact #navigation-box #navigation-header #navigation-btn-close { order: 2; float: none !important; margin-left: 2px !important; }
+body.lsd-compact #navigation-box #navigation-list { top: 40px !important; }
 .lsw-edge-tab { position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: 2147482000; display: flex; align-items: center; justify-content: center; width: 26px; min-height: 56px; padding: 10px 4px; box-sizing: border-box; background: var(--lsw-tab); border: 1px solid ${RULE}; border-left: 0; border-radius: 0 6px 6px 0; color: rgba(var(--lsw-fg), 0.56); font: 500 12px/16px ${FONT_STACK}; writing-mode: vertical-rl; text-orientation: upright; letter-spacing: 2px; cursor: pointer; user-select: none; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06); transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease; }
 .lsw-edge-tab:hover { background: var(--lsw-surface); border-color: ${LINE}; color: ${INK}; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1); }
 .lsw-edge-tab:focus-visible { outline: 2px solid ${BLUE}; outline-offset: -2px; }
-body.lsd-wb.lsd-wb-outline-open #lsw-outline, body.lsd-wb.lsd-wb-left-panel-open #lsw-outline { display: none; }
-body.lsd-wb.lsd-wb-thumbs-open #lsw-thumbs-tab, body.lsd-wb.lsd-wb-left-panel-open #lsw-thumbs-tab { display: none; }
+body.lsd-compact.lsd-compact-outline-open #lsw-outline, body.lsd-compact.lsd-compact-left-panel-open #lsw-outline { display: none; }
+body.lsd-compact.lsd-compact-thumbs-open #lsw-thumbs-tab, body.lsd-compact.lsd-compact-left-panel-open #lsw-thumbs-tab { display: none; }
 #lsw-left-collapse { position: fixed; left: 0; top: 50%; transform: translateY(-50%); z-index: 2147482000; display: none; align-items: center; justify-content: center; width: 16px; height: 48px; padding: 0; box-sizing: border-box; background: var(--lsw-surface); border: 1px solid ${RULE}; border-left: 0; border-radius: 0 6px 6px 0; color: rgba(var(--lsw-fg), 0.48); cursor: pointer; user-select: none; box-shadow: 1px 1px 4px rgba(0, 0, 0, 0.06); transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, width 140ms ease; }
 #lsw-left-collapse:hover { width: 20px; border-color: ${LINE}; color: ${INK}; }
 #lsw-left-collapse:focus-visible { outline: 2px solid ${BLUE}; outline-offset: -2px; }
 #lsw-left-collapse svg { width: 12px; height: 12px; pointer-events: none; }
 #lsw-show { display: none; position: fixed; top: 8px; right: 12px; z-index: 2147483000; height: 24px; padding: 0 8px; border: 1px solid ${LINE}; background: var(--lsw-surface); border-radius: 4px; color: ${INK}; font: 12px/22px ${FONT_STACK}; cursor: pointer; box-shadow: rgba(0, 0, 0, 0.08) 0 1px 4px 0; }
-body.lsd-wb.lsd-wb-hidden #lsw-show { display: block; }
-body.lsd-wb.lsd-wb-readonly #lsw-show { display: none; }
+body.lsd-compact.lsd-compact-hidden #lsw-show { display: block; }
+body.lsd-compact.lsd-compact-readonly #lsw-show { display: none; }
 
 #lsw-ai-card { position: fixed; z-index: 2147483100; display: none; width: 420px; padding: 12px; background: var(--lsw-surface); border: 1px solid ${LINE}; border-radius: 8px; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16); font-family: ${FONT_STACK}; color: ${INK}; box-sizing: border-box; }
 #lsw-ai-card .lsw-ai-head { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; line-height: 20px; margin-bottom: 8px; }
@@ -664,15 +672,15 @@ body.lsd-wb.lsd-wb-readonly #lsw-show { display: none; }
 .lsw-native .checkbox-indeterminate { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px 0 0; font-size: 12px; }
 
 /* The comment card: compact card look; kept inside the frame (see keepCommentCardInside). */
-body.lsd-wb #id-popover { border-radius: 8px !important; border: 1px solid ${LINE} !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; background: var(--lsw-surface) !important; font-family: ${FONT_STACK} !important; }
-body.lsd-wb #id-popover .arrow { display: none !important; }
-body.lsd-wb #id-popover textarea { border: 1px solid ${LINE} !important; border-radius: 4px !important; font: 12px/18px ${FONT_STACK} !important; color: ${INK} !important; padding: 6px 8px !important; box-shadow: none !important; }
-body.lsd-wb #id-popover textarea:focus { border-color: ${BLUE} !important; }
-body.lsd-wb #id-popover .btn { height: 28px !important; min-width: 64px; border-radius: 4px !important; font: 12px/26px ${FONT_STACK} !important; }
-body.lsd-wb #id-popover .btn.primary, body.lsd-wb #id-popover .btn.btn-text-default.primary { background: ${BLUE} !important; border-color: ${BLUE} !important; color: #fff !important; }
-body.lsd-wb #id-popover .btn:not(.primary) { background: var(--lsw-surface) !important; border: 1px solid ${LINE} !important; color: ${INK} !important; }
-body.lsd-wb #id-popover .user-name, body.lsd-wb #id-popover .user-date { font-family: ${FONT_STACK} !important; font-size: 12px !important; }
-body.lsd-wb #id-popover .user-date { color: rgba(var(--lsw-fg), 0.4) !important; }
+body.lsd-compact #id-popover { border-radius: 8px !important; border: 1px solid ${LINE} !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; background: var(--lsw-surface) !important; font-family: ${FONT_STACK} !important; }
+body.lsd-compact #id-popover .arrow { display: none !important; }
+body.lsd-compact #id-popover textarea { border: 1px solid ${LINE} !important; border-radius: 4px !important; font: 12px/18px ${FONT_STACK} !important; color: ${INK} !important; padding: 6px 8px !important; box-shadow: none !important; }
+body.lsd-compact #id-popover textarea:focus { border-color: ${BLUE} !important; }
+body.lsd-compact #id-popover .btn { height: 28px !important; min-width: 64px; border-radius: 4px !important; font: 12px/26px ${FONT_STACK} !important; }
+body.lsd-compact #id-popover .btn.primary, body.lsd-compact #id-popover .btn.btn-text-default.primary { background: ${BLUE} !important; border-color: ${BLUE} !important; color: #fff !important; }
+body.lsd-compact #id-popover .btn:not(.primary) { background: var(--lsw-surface) !important; border: 1px solid ${LINE} !important; color: ${INK} !important; }
+body.lsd-compact #id-popover .user-name, body.lsd-compact #id-popover .user-date { font-family: ${FONT_STACK} !important; font-size: 12px !important; }
+body.lsd-compact #id-popover .user-date { color: rgba(var(--lsw-fg), 0.4) !important; }
 #lsw-bubble { position: fixed; z-index: 2147483000; display: none; align-items: center; gap: 8px; height: 40px; padding: 7px 11px; background: var(--lsw-surface); border: 1px solid ${LINE}; border-radius: 8px; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16); font-family: ${FONT_STACK}; }
 #lsw-bubble .lsw-ai .lsw-txt { color: ${BLUE}; font-weight: 600; }
 #lsw-bubble .lsw-div { width: 1px; height: 22px; background: ${RULE}; }
@@ -709,7 +717,7 @@ export function wantsCompactChrome(): boolean {
   return isEmbedMode() && new URLSearchParams(location.search).get('ui') === 'compact';
 }
 
-const EARLY_ID = 'lsd-wb-early-css';
+const EARLY_ID = 'lsd-compact-early-css';
 const CHROME_HEIGHT: Readonly<Record<Mode, number>> = { minimal: 52, ribbon: 110, hidden: 0 };
 const storedMode = (storage: Storage | undefined): Mode => {
   try {
@@ -733,17 +741,17 @@ const earlyCss = (mode: Mode): string => {
 #loading-mask::before { ${card} }
 #loading-mask > .placeholder { margin-top: ${h + 24}px !important; }
 #toolbar { height: ${h}px !important; min-height: ${h}px !important; overflow: hidden !important; background: var(--lsw-bg) !important; border: 0 !important; }
-body:not(.lsd-wb) #toolbar::before { ${card} }
+body:not(.lsd-compact) #toolbar::before { ${card} }
 #toolbar > .toolbar { position: fixed !important; left: -40000px !important; top: 0 !important; width: 2800px !important; }
-body:not(.lsd-wb-left-panel-open) #left-menu { width: 0 !important; min-width: 0 !important; border: 0 !important; overflow: hidden !important; }
-body:not(.lsd-wb-left-panel-open) #left-menu + .layout-resizer { display: none !important; }
+body:not(.lsd-compact-left-panel-open) #left-menu { width: 0 !important; min-width: 0 !important; border: 0 !important; overflow: hidden !important; }
+body:not(.lsd-compact-left-panel-open) #left-menu + .layout-resizer { display: none !important; }
 ${SIDE_CSS}`;
 };
 /** The vendor's side strips never take room in compact mode; the panels stay mounted off screen. */
 const SIDE_CSS = `
 [data-layout-name="rightMenu"] { width: 0 !important; min-width: 0 !important; overflow: visible !important; border: 0 !important; }
 #right-menu { position: fixed !important; left: -40000px !important; top: 0 !important; }
-body.lsd-wb.lsd-wb-side-open #right-menu { left: auto !important; right: 12px !important; width: 300px !important; top: var(--lsw-side-top, 64px) !important; bottom: 44px !important; height: auto !important; z-index: 2147482000; background: var(--lsw-surface); border: 1px solid ${LINE}; border-radius: 8px; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16); overflow: hidden; }
+body.lsd-compact.lsd-compact-side-open #right-menu { left: auto !important; right: 12px !important; width: 300px !important; top: var(--lsw-side-top, 64px) !important; bottom: 44px !important; height: auto !important; z-index: 2147482000; background: var(--lsw-surface); border: 1px solid ${LINE}; border-radius: 8px; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16); overflow: hidden; }
 `;
 
 /**
@@ -828,7 +836,7 @@ export function installCompactChrome(win: Window): boolean {
   style.id = STYLE_ID;
   style.textContent = CSS + SIDE_CSS;
   doc.head.appendChild(style);
-  doc.body.classList.add('lsd-wb', `lsd-wb-${app.toLowerCase()}`);
+  doc.body.classList.add('lsd-compact', `lsd-compact-${app.toLowerCase()}`);
 
   const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls = '', text = ''): HTMLElementTagNameMap[K] => {
     const node = doc.createElement(tag);
@@ -1842,10 +1850,11 @@ export function installCompactChrome(win: Window): boolean {
           '菜单',
           'lsw-menu',
           (n) =>
-            openMenu(
-              n,
-              profile.tabs.map(([tab, label]) => ({ label, sub: () => panelItems(tab) })),
-            ),
+            openMenu(n, [
+              ...profile.tabs.map(([tab, label]) => ({ label, sub: () => panelItems(tab) })),
+              { label: '-' },
+              { label: '关于文档引擎', run: () => openAboutPanel() },
+            ]),
           73,
         );
       case 'INSERT':
@@ -2465,7 +2474,7 @@ export function installCompactChrome(win: Window): boolean {
       doc.body.style.setProperty('--lsw-side-top', `${Math.round(top)}px`);
       openRightPane(sidePanes()[0]!);
     }
-    doc.body.classList.toggle('lsd-wb-side-open', sideOpen);
+    doc.body.classList.toggle('lsd-compact-side-open', sideOpen);
     if (sideOpen) for (const b of settingsButtons) b.dataset.on = 'true';
     else for (const b of settingsButtons) delete b.dataset.on;
   }
@@ -2601,7 +2610,7 @@ export function installCompactChrome(win: Window): boolean {
     chrome.dataset.mode = next;
     minimal.style.display = next === 'minimal' ? '' : 'none';
     ribbon.style.display = next === 'ribbon' ? '' : 'none';
-    doc.body.classList.toggle('lsd-wb-hidden', next === 'hidden');
+    doc.body.classList.toggle('lsd-compact-hidden', next === 'hidden');
     // A vendor input lives in one place; the minimal row and the ribbon each get fresh controls.
     proxies.length = 0;
     headingButtons.length = 0;
@@ -2629,7 +2638,7 @@ export function installCompactChrome(win: Window): boolean {
   // touched (nothing is stored) and comes back when the document is unlocked.
   let beforeReadonly: Mode | null = null;
   const applyReadonly = (readonly: boolean) => {
-    doc.body.classList.toggle('lsd-wb-readonly', readonly);
+    doc.body.classList.toggle('lsd-compact-readonly', readonly);
     if (readonly) {
       if (beforeReadonly === null) beforeReadonly = mode;
       if (mode !== 'hidden') setMode('hidden', false);
@@ -2785,7 +2794,7 @@ export function installCompactChrome(win: Window): boolean {
         const target = e.target as Element | null;
         if (
           target?.closest?.(
-            '#toolbar, #statusbar, #left-menu, #right-menu, .lsw-menu, .lsw-pop, #lsw-bubble, .dropdown-menu, .asc-window, #id-popover, #lsw-comment, #lsw-handle, #lsw-ai-card, #lsw-outline, #lsw-thumbs-tab, #lsw-left-collapse',
+            '#toolbar, #statusbar, #left-menu, #right-menu, #about-menu-panel, .lsw-menu, .lsw-pop, #lsw-bubble, .dropdown-menu, .asc-window, #id-popover, #lsw-comment, #lsw-handle, #lsw-ai-card, #lsw-outline, #lsw-thumbs-tab, #lsw-left-collapse',
           )
         )
           return;
@@ -3126,6 +3135,90 @@ export function installCompactChrome(win: Window): boolean {
     }).observe(doc.body, { childList: true });
   }
 
+  // ---- About / legal notice entry (AGPL-3.0 Section 5(d) & 13, edit and read-only modes) -----------------------
+  const aboutPanel = () => doc.getElementById('about-menu-panel') as HTMLElement | null;
+  const isAboutOpen = () => {
+    const panel = aboutPanel();
+    return !!panel && panel.style.display !== 'none' && win.getComputedStyle(panel).display !== 'none';
+  };
+  const closeAboutPanel = () => {
+    const btn = doc.getElementById('left-btn-about') as HTMLElement | null;
+    if (btn?.classList.contains('active')) btn.click();
+    const panel = aboutPanel();
+    if (panel && isAboutOpen()) panel.style.display = 'none';
+    win.setTimeout(syncAboutState, 0);
+  };
+  const ensureAboutCloseButton = () => {
+    const panel = aboutPanel();
+    if (!panel || !isAboutOpen() || panel.children.length === 0) return;
+    if (doc.getElementById('lsw-about-close')) return;
+    const closeBtn = el('button', '', '关闭');
+    closeBtn.id = 'lsw-about-close';
+    closeBtn.type = 'button';
+    closeBtn.setAttribute('aria-label', '关闭关于文档引擎');
+    closeBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    closeBtn.addEventListener('click', closeAboutPanel);
+    panel.appendChild(closeBtn);
+  };
+  const syncAboutState = () => {
+    const open = isAboutOpen();
+    doc.body.classList.toggle('lsd-compact-about-open', open);
+    if (open) ensureAboutCloseButton();
+  };
+  function openAboutPanel(): void {
+    closeMenus();
+    closePop();
+    const btn = doc.getElementById('left-btn-about') as HTMLButtonElement | null;
+    if (btn && !btn.classList.contains('active')) {
+      const wasDisabled = btn.disabled;
+      if (wasDisabled) btn.disabled = false;
+      btn.click();
+      if (wasDisabled) btn.disabled = true;
+    }
+    win.setTimeout(syncAboutState, 0);
+    win.setTimeout(syncAboutState, 80);
+  }
+  const mountAboutStatusButton = () => {
+    if (doc.getElementById('lsw-about-btn')) return;
+    const target =
+      (app === 'SSE'
+        ? doc.getElementById('status-zoom-box')
+        : doc.querySelector<HTMLElement>('#statusbar .statusbar > .status-group:last-of-type')) ??
+      doc.querySelector<HTMLElement>('#statusbar .statusbar') ??
+      doc.getElementById('statusbar');
+    if (!target) return;
+    const aboutBtn = el('button', '', '关于');
+    aboutBtn.id = 'lsw-about-btn';
+    aboutBtn.type = 'button';
+    aboutBtn.title = '关于文档引擎与开源许可';
+    aboutBtn.setAttribute('aria-label', '关于文档引擎与开源许可');
+    aboutBtn.addEventListener('mousedown', (e) => e.preventDefault());
+    aboutBtn.addEventListener('click', () => {
+      if (isAboutOpen()) closeAboutPanel();
+      else openAboutPanel();
+    });
+    target.appendChild(aboutBtn);
+  };
+  const aboutEl = aboutPanel();
+  if (aboutEl) {
+    new Observer(() => win.setTimeout(syncAboutState, 0)).observe(aboutEl, {
+      attributes: true,
+      childList: true,
+      attributeFilter: ['style', 'class'],
+    });
+  }
+  doc.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key === 'Escape' && isAboutOpen()) {
+        e.preventDefault();
+        closeAboutPanel();
+      }
+    },
+    true,
+  );
+  mountAboutStatusButton();
+
   // ---- side panels -----------------------------------------------------------------------------------------------
   const sideSwitch = (slot: string, on: boolean): boolean => {
     const box = doc.querySelector<HTMLInputElement>(`#${slot} input[type="checkbox"]`);
@@ -3254,9 +3347,9 @@ export function installCompactChrome(win: Window): boolean {
     const panel = leftPanelOpen();
     const outline = outlineOpen();
     const thumbs = thumbsOpen();
-    doc.body.classList.toggle('lsd-wb-left-panel-open', panel);
-    doc.body.classList.toggle('lsd-wb-outline-open', outline);
-    doc.body.classList.toggle('lsd-wb-thumbs-open', thumbs);
+    doc.body.classList.toggle('lsd-compact-left-panel-open', panel);
+    doc.body.classList.toggle('lsd-compact-outline-open', outline);
+    doc.body.classList.toggle('lsd-compact-thumbs-open', thumbs);
     if (app !== 'PE' && !panel && !openingLeftPanel) sideSwitch('slot-chk-leftmenu', false);
     const changed = forceRelayout || panel !== lastLeftPanelOpen || thumbs !== lastThumbsOpen;
     lastLeftPanelOpen = panel;
@@ -3561,6 +3654,7 @@ export function installCompactChrome(win: Window): boolean {
   }).observe(doc.body, { attributes: true, attributeFilter: ['class'] });
   for (const delay of [400, 1200, 3000, 6000])
     win.setTimeout(() => {
+      mountAboutStatusButton();
       keepRightMenu();
       onContextChange();
       syncLeftChrome();

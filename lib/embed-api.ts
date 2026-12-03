@@ -60,8 +60,85 @@ function normalizeTargetOrigin(origin: string): string {
   return origin && origin !== 'null' ? origin : '*';
 }
 
+function parseAllowedOrigins(raw: string | undefined): string[] {
+  if (!raw) return [];
+  return raw
+    .split(',')
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function configuredAllowedOrigins(): string[] {
+  return parseAllowedOrigins(import.meta.env?.VITE_ALLOWED_EMBED_ORIGINS);
+}
+
+/**
+ * Match a parent origin against a configured allowlist pattern:
+ * - exact origin (`https://app.example.com`)
+ * - wildcard subdomain (`https://*.example.com`)
+ * - wildcard port on loopback (`http://localhost:*`, `http://127.0.0.1:*`)
+ */
+export function isAllowedEmbedOrigin(origin: string, patterns: readonly string[]): boolean {
+  if (patterns.length === 0) return true;
+  if (!origin || origin === 'null') return false;
+  let parsed: URL;
+  try {
+    parsed = new URL(origin);
+  } catch {
+    return false;
+  }
+  if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return false;
+
+  for (const rawPattern of patterns) {
+    const pattern = rawPattern.trim().replace(/\/+$/, '');
+    if (!pattern) continue;
+    if (pattern === parsed.origin) return true;
+
+    const portWildcard = /^(https?:)\/\/([a-z0-9.-]+):\*$/i.exec(pattern);
+    if (portWildcard) {
+      const [, proto, host] = portWildcard;
+      if (parsed.protocol === proto.toLowerCase() && parsed.hostname.toLowerCase() === host.toLowerCase()) {
+        return true;
+      }
+      continue;
+    }
+
+    const subWildcard = /^(https?:)\/\/\*\.([a-z0-9.-]+)(?::(\d+))?$/i.exec(pattern);
+    if (subWildcard) {
+      const [, proto, baseHost, port = ''] = subWildcard;
+      const host = parsed.hostname.toLowerCase();
+      const suffix = `.${baseHost.toLowerCase()}`;
+      if (
+        parsed.protocol === proto.toLowerCase() &&
+        parsed.port === port &&
+        host.endsWith(suffix) &&
+        host.length > suffix.length
+      ) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function isEmbedHostAuthorized(allowed: readonly string[]): boolean {
+  if (allowed.length === 0) return true;
+  const requested = getQueryValue('embedOrigin');
+  if (requested) return isAllowedEmbedOrigin(requested, allowed);
+  if (document.referrer) {
+    try {
+      return isAllowedEmbedOrigin(new URL(document.referrer).origin, allowed);
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
 function shouldAcceptMessage(event: MessageEvent): boolean {
   if (event.source !== window.parent) return false;
+  const allowedList = configuredAllowedOrigins();
+  if (!isAllowedEmbedOrigin(event.origin, allowedList)) return false;
   const allowedOrigin = getQueryValue('embedOrigin');
   if (allowedOrigin && event.origin !== allowedOrigin) return false;
   return acceptedParentOrigin === null || event.origin === acceptedParentOrigin;
@@ -277,14 +354,21 @@ export function initEmbedApi(): void {
   initialized = true;
   isEmbedMode = detectEmbedMode();
   setOfficePoster((type, body, id) => postToParent(type, body as EmbedResponsePayload, id));
-  acceptedParentOrigin = getQueryValue('embedOrigin');
-  if (acceptedParentOrigin) parentOrigin = normalizeTargetOrigin(acceptedParentOrigin);
+  const allowedList = configuredAllowedOrigins();
+  const requestedOrigin = getQueryValue('embedOrigin');
+  if (requestedOrigin && isAllowedEmbedOrigin(requestedOrigin, allowedList)) {
+    acceptedParentOrigin = requestedOrigin;
+    parentOrigin = normalizeTargetOrigin(acceptedParentOrigin);
+  }
 
   if (!isEmbedMode) {
     return;
   }
 
   document.body.classList.add('embed-mode');
+  if (!isEmbedHostAuthorized(allowedList)) {
+    return;
+  }
   // Pushed, not polled: the host needs it to decide when to save (a tab
   // switch, an idle timer) without exporting documents nobody touched.
   onUnsavedChangesChange((dirty) => {

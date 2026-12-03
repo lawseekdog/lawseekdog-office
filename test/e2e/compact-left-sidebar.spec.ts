@@ -118,12 +118,12 @@ test.describe('unified left sidebar and vertical edge tabs (guard 19)', () => {
 
     // Re-open and collapse via the panel's own header close button.
     await ed.locator('#lsw-outline').click();
-    await expect.poll(() => ed.evaluate(() => document.body.classList.contains('lsd-wb-outline-open'))).toBe(true);
+    await expect.poll(() => ed.evaluate(() => document.body.classList.contains('lsd-compact-outline-open'))).toBe(true);
     await ed.locator('#navigation-btn-close button').click();
     await expect
       .poll(() =>
         ed.evaluate(() => ({
-          open: document.body.classList.contains('lsd-wb-outline-open'),
+          open: document.body.classList.contains('lsd-compact-outline-open'),
           leftMenuWidth: Math.round(document.getElementById('left-menu')!.getBoundingClientRect().width),
         })),
       )

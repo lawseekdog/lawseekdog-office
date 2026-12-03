@@ -85,7 +85,7 @@ test.describe('neutral editor presentation and legal notices', () => {
 
     expect(notice.height).toBeGreaterThan(0);
     expect(notice.text).toContain('not an official ONLYOFFICE product');
-    expect(notice.href).toBe('https://github.com/ranuts/document');
+    expect(notice.href).toBe('https://github.com/lawseekdog/lawseekdog-office');
 
     for (const [url, text] of [
       ['/LICENSE', 'GNU AFFERO GENERAL PUBLIC LICENSE'],

@@ -76,7 +76,7 @@ describe('neutral editor with legal attribution', () => {
     expect(notice.textContent).toContain('not an official ONLYOFFICE product');
     expect(notice.textContent).toContain('Copyright');
     expect(notice.textContent).toContain('WITHOUT ANY WARRANTY');
-    expect(notice.querySelector('a[href="https://github.com/ranuts/document"]')).not.toBeNull();
+    expect(notice.querySelector('a[href="https://github.com/lawseekdog/lawseekdog-office"]')).not.toBeNull();
     expect(notice.querySelector('a[href="/LICENSE"]')).not.toBeNull();
     expect(notice.querySelector('a[href="/NOTICE"]')).not.toBeNull();
   });

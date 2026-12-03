@@ -84,6 +84,7 @@ describe('embed-api', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     for (const [type, listener, options] of listenerSpy.mock.calls) window.removeEventListener(type, listener, options);
     listenerSpy.mockRestore();
     postMessageSpy.mockRestore();
@@ -258,6 +259,37 @@ describe('embed-api', () => {
       await dispatchMessage({ type: 'document:get-state', id: 'origin-allow-1' }, 'https://allowed.example.com');
 
       expectMessagePosted(postMessageSpy, 'document:state', 'origin-allow-1');
+    });
+
+    it('enforces VITE_ALLOWED_EMBED_ORIGINS allowlist for messages, ready, and prefetch', async () => {
+      vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', 'https://example.com,https://*.example.com,http://localhost:*');
+      window.history.pushState({}, '', '/?embed=1&embedOrigin=https://evil.example.org');
+      const { initEmbedApi, isAllowedEmbedOrigin } = await import('../../lib/embed-api');
+
+      const patterns = ['https://example.com', 'https://*.example.com', 'http://localhost:*'];
+      expect(isAllowedEmbedOrigin('https://example.com', patterns)).toBe(true);
+      expect(isAllowedEmbedOrigin('https://app.example.com', patterns)).toBe(true);
+      expect(isAllowedEmbedOrigin('https://sub.app.example.com', patterns)).toBe(true);
+      expect(isAllowedEmbedOrigin('http://localhost:5175', patterns)).toBe(true);
+      expect(isAllowedEmbedOrigin('https://evil-example.com', patterns)).toBe(false);
+      expect(isAllowedEmbedOrigin('http://app.example.com', patterns)).toBe(false);
+      expect(isAllowedEmbedOrigin('null', patterns)).toBe(false);
+
+      initEmbedApi();
+      await dispatchMessage({ type: 'document:get-state', id: 'allowlist-blocked' }, 'https://evil.example.org');
+      expectMessageNotPosted(postMessageSpy, 'allowlist-blocked');
+      expect(mockLoadEditorApi).not.toHaveBeenCalled();
+    });
+
+    it('permits matching wildcard subdomain under VITE_ALLOWED_EMBED_ORIGINS', async () => {
+      vi.stubEnv('VITE_ALLOWED_EMBED_ORIGINS', 'https://example.com,https://*.example.com,http://localhost:*');
+      window.history.pushState({}, '', '/?embed=1&embedOrigin=https://app.example.com');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+
+      await dispatchMessage({ type: 'document:get-state', id: 'allowlist-ok' }, 'https://app.example.com');
+      expectMessagePosted(postMessageSpy, 'document:state', 'allowlist-ok');
+      expect(mockLoadEditorApi).toHaveBeenCalled();
     });
 
     it('responds to document:get-state with readonly and hasDocument flags', async () => {

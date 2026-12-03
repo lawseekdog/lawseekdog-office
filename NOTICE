@@ -1,10 +1,11 @@
 NOTICE
 ======
 
-This product is a derivative work of ONLYOFFICE.
+This product is a derivative work of ONLYOFFICE and ranuts/document.
 
-The site (https://edit.chaxus.com/, https://github.com/ranuts/document) is
-licensed under the GNU Affero General Public License version 3 -- see LICENSE.
+This repository (https://github.com/lawseekdog/lawseekdog-office), forked from
+https://github.com/ranuts/document (https://edit.chaxus.com/), is licensed
+under the GNU Affero General Public License version 3 -- see LICENSE.
 It embeds the ONLYOFFICE document editors, which are distributed under the same
 license with the additional terms permitted by Section 7 of the GNU AGPL. The
 received upstream notice is reproduced verbatim below for provenance. Valid
@@ -193,3 +194,31 @@ The local pnpm patch modifies wllama's memory64 capability detection and
 propagates fatal worker errors and explicit termination to pending and
 subsequent tasks; see
 patches/@wllama__wllama@3.6.1.patch.
+
+5. LawSeekDog fork modifications (2026-11 - 2026-12)
+----------------------------------------------------
+
+Section 5(a) -- prominent notice of changes made in this fork
+(https://github.com/lawseekdog/lawseekdog-office) on top of ranuts/document:
+
+  * lib/lawseekdog/ -- added the `office:*` postMessage protocol and live
+    in-browser document tools (Word, Spreadsheet, Presentation) with tracked
+    word-level revisions, citation highlighting, and loss reporting.
+  * lib/onlyoffice/guards/compact-chrome.ts,
+    lib/onlyoffice/compact-icons.generated.ts, bin/compact-icons.mjs -- added
+    compact embedded chrome (`ui=compact`) with vertical edge navigation tabs,
+    unified sidebar collapse controls, text-rendered font picker, and accessible
+    About / legal notice entry points in both edit and read-only modes. Toolbar
+    icons are generated from Lucide (https://lucide.dev), licensed under the
+    ISC License.
+  * lib/onlyoffice/guards/about-source.ts -- updated the AGPL-3.0 Corresponding
+    Source link to https://github.com/lawseekdog/lawseekdog-office.
+  * lib/onlyoffice/guards/resize-observer-noise.ts -- added Guard 20 to prevent
+    harmless browser ResizeObserver loop notifications from triggering vendor
+    error dialogs when an embedding host resizes the editor pane.
+  * lib/embed-api.ts, lib/editor-theme.ts -- wired the `office:*` host bridge,
+    host theme synchronization (`?theme=light|dark`), and host origin
+    allowlisting for embedded deployments.
+  * public/fonts/282, public/fonts/283, public/sdkjs/common/AllFonts.js --
+    added GBK / U+4E00-9FA5 common-repertoire subsets of Noto Sans SC
+    (SIL Open Font License 1.1) for faster CJK document loading.

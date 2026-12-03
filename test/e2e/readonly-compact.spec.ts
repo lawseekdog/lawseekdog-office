@@ -38,9 +38,9 @@ test.describe('readonly in the compact embed (guard 19)', () => {
       const state = () =>
         ed.evaluate(() => ({
           mode: document.getElementById('lsw')?.dataset.mode,
-          readonly: document.body.classList.contains('lsd-wb-readonly'),
+          readonly: document.body.classList.contains('lsd-compact-readonly'),
           showButton: getComputedStyle(document.getElementById('lsw-show')!).display,
-          stored: localStorage.getItem('lsd-wb-toolbar-mode'),
+          stored: localStorage.getItem('lsd-compact-toolbar-mode'),
         }));
       const before = await state();
       expect(before.mode).toBe('minimal');
@@ -59,7 +59,7 @@ test.describe('readonly in the compact embed (guard 19)', () => {
         .poll(() =>
           ed.evaluate(() => ({
             mode: document.getElementById('lsw')?.dataset.mode,
-            readonly: document.body.classList.contains('lsd-wb-readonly'),
+            readonly: document.body.classList.contains('lsd-compact-readonly'),
           })),
         )
         .toEqual({ mode: 'hidden', readonly: true });

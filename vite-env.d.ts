@@ -10,6 +10,12 @@ interface ImportMetaEnv {
    * The token is a public client-side value, so exposing it in the build is safe.
    */
   readonly VITE_CF_BEACON_TOKEN?: string;
+  /**
+   * Optional comma-separated list of allowed parent origins when the editor runs
+   * in embed mode (e.g. `https://example.com,https://*.example.com,http://localhost:*`).
+   * When unset, any parent origin is permitted (matching upstream and local dev).
+   */
+  readonly VITE_ALLOWED_EMBED_ORIGINS?: string;
 }
 
 interface ImportMeta {
