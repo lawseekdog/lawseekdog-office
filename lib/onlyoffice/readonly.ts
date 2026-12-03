@@ -65,6 +65,8 @@ const READONLY_CSS = [
 
 type ChromeFrame = Window & {
   Common?: { NotificationCenter?: { trigger: (...args: unknown[]) => void } };
+  /** The embed's compact chrome (guard 19): hides its toolbar while the document is readonly. */
+  __lsdChromeReadonly?: (readonly: boolean) => void;
   __readonlyChrome?: boolean;
   /** The tab that was active when the document was locked, restored on unlock. */
   __readonlyPreviousTab?: string;
@@ -117,6 +119,7 @@ function syncReadonlyChrome(readonly: boolean): void {
       // for as long as it is true.
       center.trigger('editing:disable', readonly, { ...READONLY_CHROME, viewMode: readonly }, READONLY_CHROME_TYPE);
       syncReadonlyTabs(win, readonly);
+      win.__lsdChromeReadonly?.(readonly);
       win.__readonlyChrome = readonly;
     } catch {
       // cross-origin frame -- not the editor, skip

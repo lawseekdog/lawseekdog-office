@@ -17,6 +17,8 @@ import { installAboutSourceNotice } from './guards/about-source';
 import { installBadImageUrlGuard } from './guards/bad-image-url';
 import { installX2tWorkerProxy } from './guards/x2t-worker';
 import { installAssistantFocusGuard } from './guards/assistant-focus';
+import { installCompactChrome } from './guards/compact-chrome';
+import { installResizeObserverNoiseGuard } from './guards/resize-observer-noise';
 
 /**
  * Same-origin preparation of the editor iframe, applied from onAppReady and
@@ -45,6 +47,7 @@ export function prepareEditorIframe(): boolean {
       if (!doc) continue;
 
       installOpenFailureGuard(win);
+      installResizeObserverNoiseGuard(win);
       injectLocalChromeCss(doc);
       const assistantFocusGuarded = installAssistantFocusGuard(win);
 
@@ -65,6 +68,7 @@ export function prepareEditorIframe(): boolean {
       // Save tracking wraps the final converter, including the worker proxy.
       const saveSemanticsInstalled = installServerlessSaveSemantics(win);
       installAboutSourceNotice(doc);
+      installCompactChrome(win);
       const wasmBinaryHandled = releaseWasmBinary(win);
 
       if (

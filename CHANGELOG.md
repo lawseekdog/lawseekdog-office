@@ -7,8 +7,33 @@ notes. Entries describe what users experience, not internal refactors.
 
 ## [Unreleased]
 
+### Added
+
+- Every assistant edit the embedding page reads (`office:ai-edits` and the edits in
+  each ai-edits answer and push) lists a Word edit's open revisions in document order
+  as `diff: [{ kind, text }]`, so the assistant checks its change against the
+  original without reading the paragraphs again.
+- The embedding page can bring the lawyer to the assistant's tracked change with
+  `office:ai-edits-show`: the editor goes to the edit's first revision and opens
+  its own review balloon (Accept / Reject), like Word's review.
+- An embedding page can set the editor's light or dark interface: `?theme=light|dark`
+  on the editor URL at boot, and the `office:theme` message after. The compact
+  embedded toolbar, its menus and dialogs, and the canvas around the page turn with
+  it; the document page stays light.
+
 ### Changed
 
+- A paragraph the assistant inserts (`doc_insert_paragraphs`) without a style takes
+  the style of the body paragraph next to it, as a new paragraph does in Word, so
+  inserted text matches the document instead of falling back to the default style.
+- The assistant's text rewrites (`doc_replace_text`, `doc_set_paragraph` text) are
+  word-level tracked changes: only the words that differ are deleted and
+  inserted, so a one-term edit no longer shows as a whole sentence struck out and
+  rewritten, and unchanged text keeps its formatting. A paragraph whose text cannot
+  be mapped safely (or a match across paragraphs) is replaced as one range, as before.
+- `doc_read` and `doc_read_markdown` mark tracked changes in the text the
+  assistant reads: `<del>…</del>` for deleted text and `<ins>…</ins>` for inserted
+  text, instead of running the two together.
 - Nightly CI now runs the API surface, keyboard shortcut, and seeded monkey
   sweeps (previously documented as nightly but never scheduled).
 
@@ -20,6 +45,18 @@ notes. Entries describe what users experience, not internal refactors.
 
 ### Fixed
 
+- The assistant's text search (`doc_find`, and the `find`/`text` of `doc_replace_text`,
+  `doc_set_text_style`, `doc_add_comment`, `doc_goto`) matches the document as it reads:
+  text split by a tracked deletion is found, and deleted text is not. Search context shows
+  revisions as `<del>`/`<ins>`.
+- The assistant's deletions are tracked changes like its rewrites, so rejecting
+  one brings the original back. Deleting paragraphs or tables (`doc_delete_elements`)
+  marks them deleted instead of removing them; writing a table cell
+  (`doc_set_table_cells`) changes only the words that differ; a new header or footer
+  (`doc_set_header_footer`) marks the old text deleted. Table reads (`doc_get_table`)
+  show revisions as `<del>`/`<ins>`, like `doc_read`.
+- Accepting an assistant edit that deleted several paragraphs removes all of them;
+  the second one used to stay behind as an empty paragraph.
 - Read-only embeds can export again: `document:save` returns the file while
   editing stays locked, and the File tab's download control inside an iframe
   starts a real download instead of silently dropping the bytes ([#307](https://github.com/ranuts/document/issues/307)).

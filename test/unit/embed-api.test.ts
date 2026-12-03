@@ -173,6 +173,23 @@ describe('embed-api', () => {
     });
   });
 
+  describe('initEmbedApi after the page loaded', () => {
+    // The editor entry's module graph awaits at top level, so it can run after `load`: the frame must still announce
+    // itself and prefetch the editor bundles instead of waiting for an event that already fired.
+    it('posts document:ready and prefetches without a load event', async () => {
+      expect(document.readyState).toBe('complete');
+      window.history.pushState({}, '', '/?embed=1');
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+
+      expect(postMessageSpy).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'document:ready' }),
+        expect.any(String),
+      );
+      expect(mockLoadEditorApi).toHaveBeenCalled();
+    });
+  });
+
   describe('message handling', () => {
     it('ignores commands from a sibling frame even when its origin matches', async () => {
       window.history.pushState({}, '', '/?embed=1');

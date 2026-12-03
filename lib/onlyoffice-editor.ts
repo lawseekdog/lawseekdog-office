@@ -24,7 +24,9 @@ import {
 } from './onlyoffice/open-failure';
 import { markDocumentDirty, markDocumentSaved, resetUnsavedChanges } from './unsaved-guard';
 import { getReadonlyMode, setReadonlyMode, setReadonlyState } from './onlyoffice/readonly';
+import { resolveEditorUiTheme } from './editor-theme';
 import { resolveUiTheme } from './onlyoffice/ui-theme';
+import { watchCompactChromeEarly } from './onlyoffice/guards/compact-chrome';
 import {
   describeMemoryVerdict,
   isWasmAllocationFailure,
@@ -185,10 +187,7 @@ function createPersonalEditorInstance(config: {
       // spreadsheet editor (found by the UI crawl).
       coEditing: { mode: 'fast', change: false },
       lang: editorLang,
-      user: {
-        id: 'local-user',
-        name: 'Guest',
-      },
+      user: embedUser(),
       customization: {
         ...(!isEmbedMode()
           ? { goback: { url: new URL('/', location.href).href, blank: false, text: t('editorBackHome') } }
@@ -199,6 +198,7 @@ function createPersonalEditorInstance(config: {
         hideRightMenu: true,
         uiTheme: resolveUiTheme(),
         ...(isCompactViewport() ? compactViewportCustomization() : {}),
+        ...embedUiCustomization(),
         features: {
           featuresTips: false,
           // Spellcheck is fully disabled (mode:false turns it off, not just
@@ -338,10 +338,41 @@ function createPersonalEditorInstance(config: {
       },
     },
   } as unknown as ConstructorParameters<typeof window.DocsAPI.DocEditor>[1]);
+  // The embed's own toolbar shape from the first frame: the vendor's loading skeleton is a full ribbon.
+  watchCompactChromeEarly();
 }
 
 // Public editor creation method. `binData` undefined means "new document":
 // the SDK creates a blank one when document.url is undefined.
+/**
+ * A host page that embeds the editor may ask for its own presentation (embed layer):
+ * `ui=compact` mounts a single-row toolbar and a compact header without the file name or rulers, fit to
+ * width, in the flat white theme (the lawyer switches the full toolbar back on under View); `userName` signs the lawyer's own
+ * revisions and comments. Both are read once, at mount.
+ */
+function embedParams(): URLSearchParams {
+  return new URLSearchParams(typeof location === 'undefined' ? '' : location.search);
+}
+
+function embedUiCustomization(): Record<string, unknown> {
+  if (!isEmbedMode() || embedParams().get('ui') !== 'compact') return {};
+  return {
+    compactHeader: true,
+    // The toolbar modes (minimal / ribbon / hidden) are the embed's own, see guards/compact-chrome.
+    compactToolbar: false,
+    toolbarHideFileName: true,
+    hideRulers: true,
+    zoom: -2,
+    // Flat white chrome rather than the per-app coloured header, so the editor sits inside the host page.
+    uiTheme: resolveEditorUiTheme('theme-white'),
+  };
+}
+
+function embedUser(): { id: string; name: string } {
+  const name = isEmbedMode() ? embedParams().get('userName')?.trim() : '';
+  return name ? { id: 'lawyer', name: name.slice(0, 64) } : { id: 'local-user', name: 'Guest' };
+}
+
 export function createEditorInstance(config: {
   fileName: string;
   fileType: string;
@@ -425,7 +456,11 @@ export function createEditorInstance(config: {
 }
 
 export async function loadEditorApi(): Promise<void> {
-  if (!window.DocsAPI && /^\/editor(?:\.html)?\/?$/.test(location.pathname)) await waitForAppWorkerControl();
+  // A standalone editor lets its cache worker take control first, so the first load is cached for offline use. An
+  // embedded editor does not wait: inside a host page it is a third-party frame, where the worker usually never
+  // registers, and the wait would hold every open for the full timeout (15 s on the lawseekdog desktop).
+  if (!window.DocsAPI && !isEmbedMode() && /^\/editor(?:\.html)?\/?$/.test(location.pathname))
+    await waitForAppWorkerControl();
   return new Promise((resolve, reject) => {
     // Check if already loaded
     if (window.DocsAPI) {

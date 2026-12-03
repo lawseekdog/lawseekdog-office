@@ -1,4 +1,5 @@
 import { installEditorThemeFollow, resolveEditorUiTheme } from '../editor-theme';
+import { isEmbedMode } from '../embed-mode';
 
 /**
  * Default interface theme for the editor. The v9 loader picks `theme-white`
@@ -19,8 +20,20 @@ export function resolveUiTheme(): string {
   return resolveEditorUiTheme(DEFAULT_UI_THEME);
 }
 
+/** The light theme an editor on this page mounts in: the compact embed's flat white chrome, else the classic look. */
+export function lightUiTheme(): string {
+  try {
+    return isEmbedMode() && new URLSearchParams(window.location.search).get('ui') === 'compact'
+      ? 'theme-white'
+      : DEFAULT_UI_THEME;
+  } catch {
+    return DEFAULT_UI_THEME;
+  }
+}
+
 // Keep a mounted editor in step with the site theme (top-bar switch, OS
-// switch in system mode) for the page's lifetime; idempotent per module.
+// switch in system mode, the host's office:theme) for the page's lifetime;
+// turning back to light restores the theme the editor mounted in.
 if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
-  installEditorThemeFollow(DEFAULT_UI_THEME);
+  installEditorThemeFollow(lightUiTheme());
 }

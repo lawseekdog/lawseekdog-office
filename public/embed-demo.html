@@ -378,7 +378,7 @@
         if (event.origin !== window.location.origin) return;
 
         const { id, type, payload } = event.data || {};
-        if (!type || !type.startsWith('document:')) return;
+        if (!type || !(type.startsWith('document:') || type.startsWith('office:'))) return;
 
         if (type === 'document:ready') {
           statusEl.textContent = 'ready';

@@ -2,6 +2,7 @@ import { t } from '@ranuts/shared/i18n';
 import { getDocumentOpenError, isDocumentContentReady, markDocumentOpenFailed, noteFrameError } from './open-state';
 import { failPendingSaveConversion } from './save-stream';
 import { isWasmAllocationFailure, resetMemoryProbe } from './wasm-memory';
+import { isResizeObserverNotice } from './guards/resize-observer-noise';
 
 /**
  * Everything about an open that did not survive: which document was being
@@ -204,6 +205,8 @@ export function installOpenFailureGuard(win: Window): void {
   win.addEventListener('error', (event) => {
     const error = event as ErrorEvent;
     if (generation !== openGeneration) return;
+    // A resize while the document loads is not the reason an open failed (guard 20).
+    if (isResizeObserverNotice(error.message)) return;
     noteFrameError(String(error.message ?? ''), error.filename);
   });
   win.addEventListener(

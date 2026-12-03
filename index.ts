@@ -24,6 +24,7 @@ import { initWebMcp } from './lib/web-mcp';
 import { createAgentEntry } from './lib/agent-entry';
 import { hasUnsavedChanges, installUnsavedChangesGuard } from './lib/unsaved-guard';
 import { initDocumentHistory } from './lib/history';
+import { onPageLoad } from './lib/page-load';
 import './styles/base.css';
 
 declare global {
@@ -265,7 +266,7 @@ if ('serviceWorker' in navigator) {
   // which waiting worker is a new build of ours.
   const ownScriptURLPromise = getAppWorkerScriptURL();
 
-  window.addEventListener('load', () => {
+  onPageLoad(() => {
     ownScriptURLPromise
       .then((ownScriptURL) =>
         navigator.serviceWorker.register(ownScriptURL).then((registration) => {

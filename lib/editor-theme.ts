@@ -45,6 +45,44 @@ function storageSet(key: string, value: string): void {
   }
 }
 
+export type HostTheme = 'light' | 'dark';
+
+/** A `light`/`dark` value, or null for anything else. */
+export function asHostTheme(value: unknown): HostTheme | null {
+  return value === 'light' || value === 'dark' ? value : null;
+}
+
+/**
+ * Whether an embedding page decides the appearance: it passed `?theme=` (editor.html applied it before first paint) or
+ * sent `office:theme`. Then no stored editor theme counts as the user's own choice -- the embedded editor offers no
+ * theme picker, and a stale `ui-theme-id` from an earlier mount (the compact embed mounts in `theme-white`) would
+ * otherwise pin it light.
+ */
+let hostThemed = (() => {
+  try {
+    return asHostTheme(new URLSearchParams(window.location.search).get('theme')) !== null;
+  } catch {
+    return false;
+  }
+})();
+
+/** Test seam: forget whether the host set the theme. */
+export function resetHostThemeForTests(): void {
+  hostThemed = false;
+}
+
+/**
+ * The embedding page decides the appearance (it has its own light/dark switch, and this origin's storage and the OS
+ * are not what its user chose). Written as the effective site attribute, so the editor follow below applies it at
+ * once to every mounted editor and to the next mount.
+ */
+export function setHostTheme(theme: HostTheme): void {
+  hostThemed = true;
+  const root = document.documentElement;
+  root.setAttribute(SITE_THEME_ATTR, theme);
+  root.setAttribute('theme', theme);
+}
+
 /** Effective site appearance right now. */
 export function isSiteDark(): boolean {
   const attr = document.documentElement.getAttribute(SITE_THEME_ATTR);
@@ -66,6 +104,7 @@ export function uiThemeForSite(lightDefault: string): string {
 
 /** True when `ui-theme-id` holds a choice the user made inside the editor. */
 export function hasUserPickedEditorTheme(): boolean {
+  if (hostThemed) return false;
   const stored = storageGet(EDITOR_THEME_STORAGE_KEY);
   if (!stored || !stored.trim()) return false;
   return stored.trim() !== storageGet(SITE_DRIVEN_THEME_STORAGE_KEY);
@@ -80,6 +119,9 @@ export function resolveEditorUiTheme(lightDefault: string): string {
   if (hasUserPickedEditorTheme() && stored) return stored.trim();
   const theme = uiThemeForSite(lightDefault);
   storageSet(SITE_DRIVEN_THEME_STORAGE_KEY, theme);
+  // The vendor's boot (web-apps index.html `init_themes`) takes `ui-theme-id` from storage before the `uitheme` frame
+  // parameter, so a copy left by an earlier mount would win over the theme we pass. Ours goes there too.
+  storageSet(EDITOR_THEME_STORAGE_KEY, theme);
   return theme;
 }
 

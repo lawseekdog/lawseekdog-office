@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 import { PDF_FONT_MANIFEST } from '@ranuts/converter';
 
-import { glyphId, readNames, xorPrefix } from '../../bin/lib/sfnt.mjs';
+import { faceMetrics, glyphId, readNames, xorPrefix } from '../../bin/lib/sfnt.mjs';
 import { decodeAlphaPng } from '../../bin/lib/png.mjs';
 
 /**
@@ -234,10 +234,21 @@ describe('script fallback routing', () => {
       [0xf900, 'compatibility ideograph'],
       [0xfe30, 'compatibility form'],
     ];
+    // The common repertoire (U+4E00-9FA5, GBK, kana, CJK punctuation, fullwidth) goes to a cut of
+    // Noto Sans SC a few MB smaller than the whole face, so a page of Chinese downloads that; only
+    // the blocks the cut leaves out (extension A, compatibility ideographs) reach the whole face.
+    // Two files, one typeface: both are Noto Sans SC with the same metrics, so a line still comes
+    // out of one design at one height.
     const resolved = probes.map(([cp, what]) => [what, familyAt(cp)] as const);
     const families = new Set(resolved.map(([, family]) => family));
-    expect(families.size, `split across families: ${JSON.stringify(resolved)}`).toBe(1);
-    expect([...families][0]).toBe('Noto Sans SC');
+    expect([...families].sort(), `routed families: ${JSON.stringify(resolved)}`).toEqual(['Noto Sans SC', 'SimHei']);
+    const faceOf = (family: string) => {
+      const row = infos.find((r) => r[0] === family)!;
+      return xorPrefix(readFileSync(resolve(CATALOG_DIR, files[row[1] as number]!)));
+    };
+    const [whole, cut] = [faceOf('Noto Sans SC'), faceOf('SimHei')];
+    expect(readNames(cut)[0]).toBe(readNames(whole)[0]);
+    expect(faceMetrics(cut)).toEqual(faceMetrics(whole));
   });
 
   /**

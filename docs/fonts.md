@@ -129,6 +129,54 @@ python3 -m fontTools.subset serif-400.ttf \
   --name-IDs='*' --layout-features='*' --no-hinting
 ```
 
+### The common-repertoire cut (slots 282 / 283)
+
+A page of Chinese almost never leaves U+4E00-9FA5, yet the fallback used to
+send every ideograph to the whole 9.9 MB face. Slots 282 (regular) and 283
+(bold) are a second cut of the same Noto Sans SC instances: U+4E00-9FA5 whole,
+every GBK code point (`vendor-fonts/gbk-codepoints.txt`, made by decoding every
+two-byte GBK sequence), plus `U+0000-2FFF, U+3000-33FF, U+FE10-FE1F,
+U+FE30-FE4F, U+FF00-FFEF`; about 7.9 MB each, roughly 3 MB less per document.
+
+- **Ranges are split by block, never by hole**: U+4E00-9FA5, CJK punctuation,
+  kana, bopomofo, compatibility forms and fullwidth go to the cut; extension A
+  (U+3400-4DBF), U+9FA6-9FFF and the compatibility ideographs (U+F900-FAFF)
+  stay on the whole face. Each range is covered completely by the face it
+  names, so the single range lookup never lands on a gap.
+- **The family name inside the cut is `SimHei`**, because the one rule above
+  requires the name in slot P to belong to a row pointing at P, and the Hei
+  aliases (SimHei, 黑体, Microsoft YaHei, 等线 ...) are the rows that point at
+  282 / 283. The whole face keeps `Noto Sans SC` and its own row. Name ID 3
+  records what the file is (`lawseekdog:SimHei:4e00-9fa5-subset-of-NotoSansSC`).
+- **Its selection record is rebuilt from the cut**, not the vendor's record for
+  the old proprietary HEITI.otf, so the matcher scores the face that actually
+  loads (`bin/lib/selection-bin.mjs buildRecord`).
+- PDF export does not use these slots: `PDF_FONT_MANIFEST` still names the
+  whole face, so an exported PDF never misses a rare character.
+
+```bash
+# from the 400 / 700 instances above; GBK + the blocks listed, names rewritten to SimHei
+python3 - <<'EOF'
+from fontTools.ttLib import TTFont
+from fontTools import subset
+gbk = [int(l.strip()[2:], 16) for l in open('vendor-fonts/gbk-codepoints.txt') if l.strip()]
+extra = [c for a, b in [(0x0000,0x2FFF),(0x3000,0x33FF),(0x4E00,0x9FA5),(0xFE10,0xFE1F),(0xFE30,0xFE4F),(0xFF00,0xFFEF)] for c in range(a, b + 1)]
+for src, style, ps in [('sans-400', 'Regular', 'SimHei'), ('sans-700', 'Bold', 'SimHei-Bold')]:
+    f = TTFont(f'{src}.ttf'); o = subset.Options()
+    o.name_IDs = ['*']; o.name_languages = ['*']; o.layout_features = ['*']; o.hinting = False
+    o.prune_unicode_ranges = False; o.notdef_outline = True; o.recalc_average_width = False
+    s = subset.Subsetter(o); s.populate(unicodes=gbk + extra); s.subset(f)
+    for r in f['name'].names:
+        if r.nameID == 1: r.string = 'SimHei'
+        elif r.nameID == 4: r.string = 'SimHei' if style == 'Regular' else 'SimHei Bold'
+        elif r.nameID == 6: r.string = ps
+        elif r.nameID == 3: r.string = f'lawseekdog:{ps}:4e00-9fa5-subset-of-NotoSansSC'
+    f.save(f'simhei-{style.lower()}.ttf')
+EOF
+node bin/font-catalog.mjs encode simhei-regular.ttf public/fonts/282
+node bin/font-catalog.mjs encode simhei-bold.ttf public/fonts/283
+```
+
 **TrueType outlines, not CFF.** The obvious choice for these is the pan-CJK
 family (Noto Sans CJK SC and friends), and it renders perfectly in the editor
 -- but it exports to PDF as nothing at all: x2t embeds no glyphs for a

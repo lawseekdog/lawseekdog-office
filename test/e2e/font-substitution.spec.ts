@@ -30,7 +30,8 @@ const PAIRS = [
   { substituted: 'Times New Roman', backedBy: 'Liberation Serif', text: LATIN },
   { substituted: 'Calibri', backedBy: 'Carlito', text: LATIN },
   { substituted: 'SimSun', backedBy: 'Noto Serif SC', text: CJK },
-  { substituted: 'Microsoft YaHei', backedBy: 'Noto Sans SC', text: CJK },
+  // The Hei names point at the cut of Noto Sans SC in slots 282/283, which carries the SimHei name (docs/fonts.md).
+  { substituted: 'Microsoft YaHei', backedBy: 'SimHei', text: CJK },
 ] as const;
 
 /**

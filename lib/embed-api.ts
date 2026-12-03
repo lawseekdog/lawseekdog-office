@@ -1,12 +1,21 @@
+import {
+  handleOfficeMessage,
+  isOfficeMessage,
+  onDocumentOpened,
+  savedLosses,
+  setOfficePoster,
+} from './lawseekdog/host';
 import { clearActiveSource } from './active-document-source';
 import { clearDocumentSession } from './history/autosave';
 import { beginDocumentOpen, commitDocumentOpen, isMountedDocumentOpen } from './document-open';
 import { getDocmentObj, setDocmentObj } from '@ranuts/shared/store';
 import { handleDocumentOperation, loadEditorApi } from './converter';
 import { openDocumentFromUrl } from './document';
+import { prefetchEditorAssets } from './prefetch';
 import { getReadonlyMode, requestSaveDocument, setReadonlyMode } from './onlyoffice-editor';
 import { captureSavePoint, commitSavePoint } from './onlyoffice/save-point';
 import { hasUnsavedChanges, markDocumentSaved, onUnsavedChangesChange } from './unsaved-guard';
+import { onPageLoad } from './page-load';
 
 type EmbedMessageType =
   | 'document:open'
@@ -166,7 +175,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
     !message ||
     typeof message !== 'object' ||
     typeof message.type !== 'string' ||
-    !message.type.startsWith('document:')
+    !(message.type.startsWith('document:') || isOfficeMessage(message.type))
   ) {
     return;
   }
@@ -179,6 +188,11 @@ async function handleMessage(event: MessageEvent): Promise<void> {
   parentOrigin = normalizeTargetOrigin(acceptedParentOrigin);
   const payload = message.payload || {};
 
+  if (isOfficeMessage(message.type)) {
+    await handleOfficeMessage(message.type, payload, message.id);
+    return;
+  }
+
   try {
     switch (message.type) {
       case 'document:open':
@@ -187,6 +201,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
       case 'document:open-buffer':
         await handleOpen(payload);
         postToParent('document:opened', { readonly: getReadonlyMode() }, message.id);
+        onDocumentOpened();
         break;
 
       case 'document:set-readonly':
@@ -213,6 +228,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
         // The host now holds the edited bytes. A timeout fallback may have
         // handed it the original file instead, which saves nothing -- the
         // request cannot tell the two apart, so that mode never clears the flag.
+        const losses = await savedLosses(file);
         if (!returnOriginalOnTimeout && commitSavePoint(savePoint)) {
           markDocumentSaved();
         }
@@ -224,6 +240,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
             mimeType: file.type,
             size: file.size,
             dirty: hasUnsavedChanges(),
+            losses,
           },
           message.id,
         );
@@ -259,6 +276,7 @@ export function initEmbedApi(): void {
 
   initialized = true;
   isEmbedMode = detectEmbedMode();
+  setOfficePoster((type, body, id) => postToParent(type, body as EmbedResponsePayload, id));
   acceptedParentOrigin = getQueryValue('embedOrigin');
   if (acceptedParentOrigin) parentOrigin = normalizeTargetOrigin(acceptedParentOrigin);
 
@@ -276,7 +294,11 @@ export function initEmbedApi(): void {
     void handleMessage(event);
   });
 
-  window.addEventListener('load', () => {
+  onPageLoad(() => {
     postToParent('document:ready');
+    // A host keeps one engine frame warm and opens files into it: fetch the editor loader and
+    // the Word, Excel and PowerPoint bundles while the frame idles, so the first open does not download them.
+    void loadEditorApi().catch(() => {});
+    for (const kind of ['docx', 'xlsx', 'pptx'] as const) prefetchEditorAssets(kind);
   });
 }
