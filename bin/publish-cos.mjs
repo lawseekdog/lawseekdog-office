@@ -334,13 +334,18 @@ async function head(key) {
     },
     `head:${key}`,
   );
-  return response.ok ? response.headers.get('x-cos-meta-sha256') : null;
+  return response.ok
+    ? { sha256: response.headers.get('x-cos-meta-sha256'), contentType: response.headers.get('content-type') }
+    : null;
 }
 
 async function put(object) {
   const source = object.content ?? readFileSync(object.file);
   const sha256 = createHash('sha256').update(source).digest('hex');
-  if ((await head(object.key)) === sha256) return { skipped: true, bytes: 0 };
+  const existing = await head(object.key);
+  if (existing?.sha256 === sha256 && existing?.contentType === object.headers['Content-Type']) {
+    return { skipped: true, bytes: 0 };
+  }
   let body = source;
   const headers = { ...object.headers, 'x-cos-meta-sha256': sha256 };
   if (object.encoding === 'gzip') {
