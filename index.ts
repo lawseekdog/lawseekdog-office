@@ -236,12 +236,16 @@ if ('serviceWorker' in navigator) {
   // hundred milliseconds after register() resolves, so a page opening a
   // document answers "no" for exactly as long as it takes to promote a worker
   // into the middle of its own load. The URL already knows.
-  const hasOpenDocument = () => Boolean(getDocmentObj().fileName) || documentIsExpected(window.location.search);
+  const hasOpenDocument = () =>
+    isEmbedded || Boolean(getDocmentObj().fileName) || documentIsExpected(window.location.search);
 
   // Capture the serving version before activation can terminate the old worker.
   // A waiting worker may already have precached its assets at this point.
 
   navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // The parent sends the file once. Reloading its iframe loses even a
+    // clean document, and an exported file may still await the host write.
+    if (isEmbedded) return;
     void (async () => {
       const incomingController = navigator.serviceWorker.controller;
       const [before, after] = await Promise.all([controllerVersionAtBoot, askVersionPatiently(incomingController)]);
@@ -272,12 +276,7 @@ if ('serviceWorker' in navigator) {
         navigator.serviceWorker.register(ownScriptURL).then((registration) => {
           console.log('SW registered: ', registration);
           wireServiceWorkerUpdates(registration, hasOpenDocument, ownScriptURL);
-          // Promotion above is refused while a document is open, and this page
-          // is usually opened with one (?new=, ?file=, ?saved=). Without an
-          // offer, such a visitor never leaves the build their worker cached --
-          // reloading serves it again. Ask instead of deciding for them: the
-          // reload happens on click, so the mixed-version hazard the waiting
-          // exists to prevent cannot happen either.
+          if (isEmbedded) return;
           // A tab whose worker is an older build heals itself, quietly. The
           // navigation is network-first, so this page and its bundle are already
           // the new ones; it is the vendored tree underneath that is still being

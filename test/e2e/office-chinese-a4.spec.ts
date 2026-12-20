@@ -62,14 +62,15 @@ async function openFresh(page: Page, bytes: Uint8Array) {
 
 async function save(page: Page, targetExt: 'DOCX' | 'PDF') {
   const result = await page.evaluate(async (ext) => {
-    const { file, losses } = await post('document:save', { targetExt: ext });
+    const { file, losses, integrityCheck } = await post('document:save', { targetExt: ext, integrityCheck: 'v2' });
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
     for (let offset = 0; offset < bytes.length; offset += 32768) {
       binary += String.fromCharCode(...bytes.subarray(offset, offset + 32768));
     }
-    return { losses, data: btoa(binary) };
+    return { losses, integrityCheck, data: btoa(binary) };
   }, targetExt);
+  expect(result.integrityCheck).toBe('v2');
   expect(result.losses).toEqual([]);
   return Uint8Array.from(Buffer.from(result.data, 'base64'));
 }

@@ -10,6 +10,9 @@ import { COMPACT_VIEWPORT_MAX_WIDTH } from '../viewport';
  * copyright and legal notices remain visible inside About.
  */
 export function injectLocalChromeCss(doc: Document): void {
+  // Cached vendor shells can still hide the About panel's attribution.
+  // Replace the early presentation rule when our own header CSS takes over.
+  doc.querySelector('style#neutral-product-presentation')?.remove();
   if (!doc.getElementById('oo-local-chrome-css')) {
     const style = doc.createElement('style');
     style.id = 'oo-local-chrome-css';

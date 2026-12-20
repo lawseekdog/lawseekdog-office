@@ -53,7 +53,8 @@ describe('neutral editor with legal attribution', () => {
     const fixture = doc.createElement('section');
     fixture.id = 'branding-fixture';
     doc.body.appendChild(fixture);
-    fixture.innerHTML = `<div id="header-logo"><i></i></div>
+    fixture.innerHTML = `<style id="neutral-product-presentation">.asc-about-office, #id-about-company-logo {display:none!important}</style>
+      <div id="header-logo"><i></i></div>
       <button id="left-btn-about">About</button><div id="about-menu-panel">
       <div class="asc-about-office"></div><div id="id-about-company-logo"></div>
       <label class="asc-about-companyname">Ascensio System SIA</label>

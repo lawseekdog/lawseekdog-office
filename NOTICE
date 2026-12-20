@@ -190,10 +190,12 @@ Section 5(a) -- prominent notice of changes made in this fork
     About / legal notice entry points in both edit and read-only modes. Toolbar
     icons are generated from Lucide (https://lucide.dev), licensed under the
     ISC License.
-  * lib/onlyoffice/guards/about-source.ts, lib/onlyoffice/guards/chrome.ts,
-    public/web-apps/apps/* entry HTML -- preserved the original marks in About
+  * lib/onlyoffice/guards/about-source.ts, lib/onlyoffice/guards/chrome.ts
+    -- restored the original marks in About, including cached vendor frames,
     and linked the fork source and archive at the build revision when available
     (https://github.com/lawseekdog/lawseekdog-office). Modified 2026-12-20.
+  * index.ts -- prevented service worker updates from reloading an embedded
+    document. Modified 2026-12-20.
   * lib/lawseekdog/loss-check.ts -- checked additional document structures and
     reported unverifiable saves to the embedding host. Modified 2026-12-20.
   * lib/onlyoffice/guards/resize-observer-noise.ts -- added Guard 20 to prevent

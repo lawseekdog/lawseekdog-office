@@ -1,5 +1,6 @@
 import { handleOfficeMessage, isOfficeMessage, onDocumentOpened, setOfficePoster } from './lawseekdog/host';
 import { compareOfficeSave } from './lawseekdog/loss-check';
+import { savedLosses as legacySavedLosses } from './lawseekdog/loss-check-v1';
 import { clearActiveSource } from './active-document-source';
 import { clearDocumentSession } from './history/autosave';
 import { beginDocumentOpen, commitDocumentOpen, isMountedDocumentOpen } from './document-open';
@@ -304,7 +305,12 @@ async function handleMessage(event: MessageEvent): Promise<void> {
         // The host now holds the edited bytes. A timeout fallback may have
         // handed it the original file instead, which saves nothing -- the
         // request cannot tell the two apart, so that mode never clears the flag.
-        const losses = await compareOfficeSave(original?.file, original?.fileName ?? '', file, targetExt);
+        // A shared engine can serve hosts from different releases. Negotiate
+        // per save so an old host never receives new warnings or response keys.
+        const integrityV2 = payload.integrityCheck === 'v2';
+        const losses = integrityV2
+          ? await compareOfficeSave(original?.file, original?.fileName ?? '', file, targetExt)
+          : await legacySavedLosses(file);
         if (!returnOriginalOnTimeout && commitSavePoint(savePoint)) {
           markDocumentSaved();
         }
@@ -317,6 +323,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
             size: file.size,
             dirty: hasUnsavedChanges(),
             losses,
+            ...(integrityV2 ? { integrityCheck: 'v2' } : {}),
           },
           message.id,
         );
