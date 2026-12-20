@@ -70,7 +70,13 @@ describe('argument validation', () => {
 
 describe('detectLosses', () => {
   const docx = (body: string, extra: { name: string; data: string }[] = []) =>
-    createZip([{ name: 'word/document.xml', data: `<w:document><w:body>${body}</w:body></w:document>` }, ...extra]);
+    createZip([
+      {
+        name: 'word/document.xml',
+        data: `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}</w:body></w:document>`,
+      },
+      ...extra,
+    ]);
 
   it('reports nothing for an identical file', async () => {
     const a = docx('<w:sdt><w:p/></w:sdt><w:drawing>x</w:drawing><w:ins w:id="1"/>');

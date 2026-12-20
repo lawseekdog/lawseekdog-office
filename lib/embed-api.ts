@@ -1,10 +1,6 @@
-import {
-  handleOfficeMessage,
-  isOfficeMessage,
-  onDocumentOpened,
-  savedLosses,
-  setOfficePoster,
-} from './lawseekdog/host';
+import { handleOfficeMessage, isOfficeMessage, onDocumentOpened, setOfficePoster } from './lawseekdog/host';
+import { compareOfficeSave } from './lawseekdog/loss-check';
+import { savedLosses as legacySavedLosses } from './lawseekdog/loss-check-v1';
 import { clearActiveSource } from './active-document-source';
 import { clearDocumentSession } from './history/autosave';
 import { beginDocumentOpen, commitDocumentOpen, isMountedDocumentOpen } from './document-open';
@@ -292,20 +288,29 @@ async function handleMessage(event: MessageEvent): Promise<void> {
         // only surfaced as a save timeout.
         // Legacy binary formats (and HTML-as-xls, opened as XLSX) cannot be
         // written back by x2t; their natural target is the OOXML sibling.
-        const currentExt = (getDocmentObj()?.fileName || '').split('.').pop()?.toUpperCase() || '';
+        // Capture the source before awaiting export. A second open can replace
+        // the store while the editor is still producing the first file.
+        const original = getDocmentObj();
+        const currentExt = (original?.fileName || '').split('.').pop()?.toUpperCase() || '';
         const LEGACY_TARGET: Record<string, string> = { XLS: 'XLSX', DOC: 'DOCX', PPT: 'PPTX' };
         const defaultExt = LEGACY_TARGET[currentExt] || currentExt || 'XLSX';
         const returnOriginalOnTimeout = Boolean(payload.returnOriginalOnTimeout);
         // Taken before the export starts: edits made while it runs are not in
         // the bytes the host receives, so they must keep the document dirty.
         const savePoint = captureSavePoint();
-        const file = await requestSaveDocument(payload.targetExt || defaultExt, {
+        const targetExt = payload.targetExt || defaultExt;
+        const file = await requestSaveDocument(targetExt, {
           returnOriginalOnTimeout,
         });
         // The host now holds the edited bytes. A timeout fallback may have
         // handed it the original file instead, which saves nothing -- the
         // request cannot tell the two apart, so that mode never clears the flag.
-        const losses = await savedLosses(file);
+        // A shared engine can serve hosts from different releases. Negotiate
+        // per save so an old host never receives new warnings or response keys.
+        const integrityV2 = payload.integrityCheck === 'v2';
+        const losses = integrityV2
+          ? await compareOfficeSave(original?.file, original?.fileName ?? '', file, targetExt)
+          : await legacySavedLosses(file);
         if (!returnOriginalOnTimeout && commitSavePoint(savePoint)) {
           markDocumentSaved();
         }
@@ -318,6 +323,7 @@ async function handleMessage(event: MessageEvent): Promise<void> {
             size: file.size,
             dirty: hasUnsavedChanges(),
             losses,
+            ...(integrityV2 ? { integrityCheck: 'v2' } : {}),
           },
           message.id,
         );

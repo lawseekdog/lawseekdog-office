@@ -21,7 +21,7 @@
 // Every object records the sha256 of its source bytes (x-cos-meta-sha256); a re-run uploads only what changed. Entry
 // points (the HTML and sw.js) go last, so a new page never names an asset that is not there yet.
 import { createHash, createHmac } from 'node:crypto';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 import { gzipSync } from 'node:zlib';
 
@@ -43,7 +43,13 @@ const dryRun = process.argv.includes('--dry-run');
 const siteTitle = argument('site-title', 'Document Engine');
 const hostUrl = argument('host-url', '').trim();
 const hostLabel = argument('host-label', '前往主应用').trim();
-const sourceUrl = argument('source-url', 'https://github.com/lawseekdog/lawseekdog-office').trim();
+const sourceRepo = 'https://github.com/lawseekdog/lawseekdog-office';
+const identityFile = path.join(dist, 'build-identity.json');
+const revision = existsSync(identityFile) ? JSON.parse(readFileSync(identityFile, 'utf8')).revision : '';
+const sourceUrl = argument(
+  'source-url',
+  /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(revision) ? sourceRepo + '/tree/' + revision : sourceRepo,
+).trim();
 if (!/^[a-z0-9-]+-\d+$/u.test(bucket)) throw new Error(`--bucket must be <name>-<APPID>; received ${bucket}`);
 if (!/^[a-z]+-[a-z]+$/u.test(region)) throw new Error(`--region must be a COS region; received ${region}`);
 const secretId = process.env.TENCENTCLOUD_SECRET_ID;

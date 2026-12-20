@@ -68,7 +68,13 @@ fi
 # site ships before the tree is hashed into VENDOR_VERSION and copied to dist.
 node bin/locale-fill.mjs
 
-pnpm vite build $VITE_MODE_ARGS
+# Pin the About links to the same checkout as build-identity.json. Never
+# resolve HEAD in the browser: the static site can change under an open tab.
+if [ -z "${BUILD_REVISION:-}" ]; then
+    BUILD_REVISION=$(git rev-parse HEAD 2>/dev/null || printf '%s' "${CF_PAGES_COMMIT_SHA:-}")
+fi
+export BUILD_REVISION
+VITE_OFFICE_SOURCE_REVISION="$BUILD_REVISION" pnpm vite build $VITE_MODE_ARGS
 
 # Hash exact inline bootstrap bytes after Vite transforms the editor entry.
 # The meta policy travels with the cached shell on every static host.

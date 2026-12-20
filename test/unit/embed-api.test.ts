@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createZip } from 'ranuts/utils';
 
 const mockOpenDocumentFromUrl = vi.fn().mockResolvedValue(undefined);
 const mockLoadEditorApi = vi.fn().mockResolvedValue(undefined);
@@ -398,6 +399,73 @@ describe('embed-api', () => {
         fileName: 'report.xlsx',
         mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         size: savedFile.size,
+      });
+    });
+
+    it('negotiates the save check per request and preserves all five legacy warnings and their original counts', async () => {
+      window.history.pushState({}, '', '/?embed=1');
+      const store = await import('@ranuts/shared/store');
+      const docx = (body: string, parts: Record<string, string> = {}) => {
+        const xml =
+          '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' +
+          body +
+          '</w:body></w:document>';
+        const bytes = createZip([
+          { name: 'word/document.xml', data: xml },
+          ...Object.entries(parts).map(([name, data]) => ({ name, data })),
+        ]);
+        return new File([Uint8Array.from(bytes)], 'contract.docx');
+      };
+      // v1 counts only a literal <w:sdt>. Filtering the v2 results by kind
+      // would change old prompts even if new kinds were stripped.
+      const original = docx('<w:sdt/><w:sdt><w:p/></w:sdt><w:drawing></w:drawing><w:tbl/><w:ins/>', {
+        'word/charts/chartEx1.xml': '<chart/>',
+        'word/vbaProject.bin': 'macro',
+        'word/embeddings/attachment.bin': 'attachment',
+        'word/comments.xml': '<comments><comment/></comments>',
+      });
+      store.setDocmentObj({ fileName: original.name, file: original });
+      const { initEmbedApi } = await import('../../lib/embed-api');
+      initEmbedApi();
+      const save = async (id: string, file: File, payload: Record<string, unknown>) => {
+        mockRequestSaveDocument.mockResolvedValueOnce(file);
+        await dispatchMessage({ type: 'document:save', id, payload });
+        const replies = postedPayloads(postMessageSpy, 'document:saved', id);
+        expect(replies).toHaveLength(1);
+        return replies[0]!;
+      };
+      const empty = docx('<w:p/>');
+      const previous = ['chartex', 'content_control', 'drawing', 'macro', 'embedded_object'].map((kind) => ({
+        kind,
+        before: 1,
+        after: 0,
+      }));
+      const upgraded = await save('check-v2', empty, { integrityCheck: 'v2' });
+      expect(upgraded.integrityCheck).toBe('v2');
+      expect(upgraded.losses).toEqual(
+        expect.arrayContaining([
+          { kind: 'content_control', before: 2, after: 0 },
+          { kind: 'comment', before: 1, after: 0 },
+          { kind: 'revision', before: 1, after: 0 },
+          { kind: 'table', before: 1, after: 0 },
+        ]),
+      );
+      for (const [i, payload] of [
+        {},
+        { integrityCheck: 'v1' },
+        { integrityCheck: 'V2' },
+        { integrityCheck: 2 },
+        { integrityCheck: 'v3' },
+      ].entries()) {
+        const old = await save('legacy-' + i, empty, payload);
+        expect(old).not.toHaveProperty('integrityCheck');
+        expect(old.losses).toEqual(previous);
+      }
+      const unreadable = new File(['truncated'], 'contract.docx');
+      expect((await save('unchecked-v1', unreadable, {})).losses).toEqual([]);
+      expect(await save('unchecked-v2', unreadable, { integrityCheck: 'v2' })).toMatchObject({
+        integrityCheck: 'v2',
+        losses: [{ kind: 'unchecked', before: 1, after: 0 }],
       });
     });
 

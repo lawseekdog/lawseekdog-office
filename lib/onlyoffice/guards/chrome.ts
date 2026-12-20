@@ -6,11 +6,13 @@ import { COMPACT_VIEWPORT_MAX_WIDTH } from '../viewport';
  * session this build cannot have -- and hide the right panel on phone-sized
  * viewports. There is no DocEditor config switch for either in this build.
  *
- * Product marks are hidden independently of legal attribution. About remains
- * reachable with the upstream copyright, version, license and source links.
- * NOTICE records the branding decision and the FSF's interpretation of AGPLv3.
+ * Keep the workspace header neutral. The original vendor marks, version,
+ * copyright and legal notices remain visible inside About.
  */
 export function injectLocalChromeCss(doc: Document): void {
+  // Cached vendor shells can still hide the About panel's attribution.
+  // Replace the early presentation rule when our own header CSS takes over.
+  doc.querySelector('style#neutral-product-presentation')?.remove();
   if (!doc.getElementById('oo-local-chrome-css')) {
     const style = doc.createElement('style');
     style.id = 'oo-local-chrome-css';
@@ -21,8 +23,7 @@ export function injectLocalChromeCss(doc: Document): void {
     // cannot: the thumbnails panel and the SDK's own canvas geometry.
     style.textContent = [
       '.btn-current-user, #tlb-box-users { display: none !important; }',
-      '#header-logo, .brand-logo, .asc-about-office, #id-about-company-logo { display: none !important; }',
-      '#id-about-licensor-logo .asc-about-version:not(#id-about-licensor-version-name) { display: none !important; }',
+      '#header-logo, .brand-logo { display: none !important; }',
       `@media (max-width: ${COMPACT_VIEWPORT_MAX_WIDTH}px), (pointer: coarse) and (max-height: ${COMPACT_VIEWPORT_MAX_WIDTH}px) {`,
       '  [data-layout-name="rightMenu"] { display: none !important; }',
       '}',

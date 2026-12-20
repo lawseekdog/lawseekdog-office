@@ -34,7 +34,7 @@ async function openAbout(frame: Frame): Promise<string> {
 
 test.describe('neutral editor presentation and legal notices', () => {
   for (const format of ['docx', 'xlsx', 'pptx']) {
-    test(`${format} hides product logos and keeps legal information reachable`, async ({ page }) => {
+    test(`${format} keeps the vendor mark and legal information in About`, async ({ page }) => {
       test.setTimeout(90_000);
       await page.goto(`/editor?new=${format}`);
       const frame = () =>
@@ -45,8 +45,7 @@ test.describe('neutral editor presentation and legal notices', () => {
       await expect(editor.locator('#header-logo')).toBeHidden();
       await expect.poll(() => editor.title()).not.toMatch(/ONLYOFFICE$/i);
       await openAbout(editor);
-      await expect(editor.locator('.asc-about-office')).toBeHidden();
-      await expect(editor.locator('#id-about-company-logo')).toBeHidden();
+      await expect(editor.locator('#about-menu-panel .asc-about-office')).toBeVisible();
       await expect(editor.locator('#oo-source-notice')).toContainText('Ascensio System SIA');
       await expect(editor.locator('#oo-source-notice')).toContainText('WITHOUT ANY WARRANTY');
       await expect(editor.locator('#oo-source-notice a[href="/LICENSE"]')).toBeVisible();
@@ -85,7 +84,20 @@ test.describe('neutral editor presentation and legal notices', () => {
 
     expect(notice.height).toBeGreaterThan(0);
     expect(notice.text).toContain('not an official ONLYOFFICE product');
-    expect(notice.href).toBe('https://github.com/lawseekdog/lawseekdog-office');
+    const repo = 'https://github.com/lawseekdog/lawseekdog-office';
+    const identity = await page.request.get('/build-identity.json');
+    const revision =
+      identity.ok() && identity.headers()['content-type']?.includes('application/json')
+        ? (await identity.json()).revision
+        : '';
+    if (/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision)) {
+      expect(notice.href).toBe(repo + '/tree/' + revision);
+      await expect(
+        frame.locator('#oo-source-notice a[href="' + repo + '/archive/' + revision + '.zip"]'),
+      ).toBeVisible();
+    } else {
+      expect(notice.href).toBe(repo);
+    }
 
     for (const [url, text] of [
       ['/LICENSE', 'GNU AFFERO GENERAL PUBLIC LICENSE'],
