@@ -8,9 +8,8 @@ https://github.com/ranuts/document (https://edit.chaxus.com/), is licensed
 under the GNU Affero General Public License version 3 -- see LICENSE.
 It embeds the ONLYOFFICE document editors, which are distributed under the same
 license with the additional terms permitted by Section 7 of the GNU AGPL. The
-received upstream notice is reproduced verbatim below for provenance. Valid
-additional terms remain applicable; the logo-retention term is addressed
-separately below rather than adopted as a downstream requirement.
+received upstream notice is reproduced verbatim below for provenance. See
+the product attribution section for how the editor presents those notices.
 
 
 1. ONLYOFFICE editors (sdkjs, web-apps)
@@ -60,41 +59,21 @@ The notice carried by the upstream source files, reproduced in full:
     terms at http://creativecommons.org/licenses/by-sa/4.0/legalcode
 
 
-Neutral presentation and retained legal notices (2026-09-26)
------------------------------------------------------------
+Product attribution and legal notices (2026-12-20)
+--------------------------------------------------
 
-The interface uses descriptive functional names without project or upstream
-product logos, promotional branding, or ecosystem advertising. The editor's
-About pane stays reachable, retains the upstream version and publisher, and
-adds copyright attribution, a modified-version notice, the warranty disclaimer,
-license and source links. Site footers retain the trademark attribution and
-non-affiliation notice. Source copyright headers are not removed.
+The workspace header and site navigation use neutral names. The editor's
+About panel retains the vendor's original product marks, version, publisher
+and copyright. The fork adds a modified-version notice, warranty disclaimer,
+license and source links. Source copyright headers are not removed.
+The original notice above is reproduced as received. Product marks identify
+the upstream editor only. No endorsement or trademark rights are claimed.
 
-The upstream notice reproduced above requires retention of the original product
-logo. In its statement of 15 April 2026, the Free Software Foundation identified
-that requirement as an AGPLv3-incompatible further restriction removable under
-Section 7:
-  https://www.fsf.org/blogs/licensing/agpl-is-not-a-tool-for-taking-freedom-away
-
-This project relies on that interpretation in omitting product-logo displays.
-The quoted upstream notice is kept as a record of the terms received, not an
-assertion that logo retention is a valid obligation for downstream recipients.
-ONLYOFFICE has asserted a different interpretation; its position is available at:
-  https://www.onlyoffice.com/license-faq
-
-The FSF statement is a license interpretation, not a court judgment. This
-branding decision does not claim that the dispute is judicially resolved or
-that removing logos alone satisfies all copyright, source-distribution or
-trademark obligations. Other valid additional terms and third-party licenses
-remain unaffected, including the GUI material's CC BY-SA 4.0 license.
-
-lib/onlyoffice/guards/chrome.ts hides the header and About product marks,
-independently of the legal text. Vendor entry HTML has matching styles to avoid
-showing those marks during startup, neutral titles and no branded favicon.
-lib/onlyoffice-editor.ts keeps About enabled, and
-lib/onlyoffice/guards/about-source.ts provides the legal and source links.
-test/unit/branding-notice.test.ts and test/e2e/vendor-branding.spec.ts verify
-neutral presentation alongside accessible legal attribution.
+lib/onlyoffice/guards/chrome.ts and the vendor entry HTML hide header marks
+only. lib/onlyoffice-editor.ts keeps About enabled. The original About marks
+are preserved in the vendor UI. lib/onlyoffice/guards/about-source.ts adds
+legal and source links. test/unit/branding-notice.test.ts and
+test/e2e/vendor-branding.spec.ts check this presentation.
 
 Section 7(e) -- trademarks. ONLYOFFICE and the ONLYOFFICE logo are trademarks
 of Ascensio System SIA. No rights under trademark law are granted by the
@@ -137,9 +116,9 @@ The changes made to it are:
   * public/web-apps help content trimmed from the shipped tree.
   * public/web-apps/apps/{common,*/main}/index*.html -- entry shells with
     branded titles now use neutral titles and an empty favicon. An inline
-    stylesheet suppresses header and About product marks before the
-    iframe paints. Copyright, publisher and version information remain.
-    Changed 2026-09-26.
+    stylesheet suppresses the header mark before the iframe paints.
+    The original About mark, copyright, publisher and version remain.
+    Changed 2026-09-26 and 2026-12-20.
   * public/fonts/ -- the font catalog's proprietary font files were replaced
     with redistributable open-source families (see docs/font-licenses.md and
     docs/changelogs/2026-08-22-font-licensing.md).
@@ -211,8 +190,12 @@ Section 5(a) -- prominent notice of changes made in this fork
     About / legal notice entry points in both edit and read-only modes. Toolbar
     icons are generated from Lucide (https://lucide.dev), licensed under the
     ISC License.
-  * lib/onlyoffice/guards/about-source.ts -- updated the AGPL-3.0 Corresponding
-    Source link to https://github.com/lawseekdog/lawseekdog-office.
+  * lib/onlyoffice/guards/about-source.ts, lib/onlyoffice/guards/chrome.ts,
+    public/web-apps/apps/* entry HTML -- preserved the original marks in About
+    and linked the fork source and archive at the build revision when available
+    (https://github.com/lawseekdog/lawseekdog-office). Modified 2026-12-20.
+  * lib/lawseekdog/loss-check.ts -- checked additional document structures and
+    reported unverifiable saves to the embedding host. Modified 2026-12-20.
   * lib/onlyoffice/guards/resize-observer-noise.ts -- added Guard 20 to prevent
     harmless browser ResizeObserver loop notifications from triggering vendor
     error dialogs when an embedding host resizes the editor pane.

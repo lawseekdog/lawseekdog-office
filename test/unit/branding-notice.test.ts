@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { injectLocalChromeCss } from '../../lib/onlyoffice/guards/chrome';
 import { installAboutSourceNotice } from '../../lib/onlyoffice/guards/about-source';
 import { generate } from '../../bin/build-pages.mjs';
@@ -44,10 +44,11 @@ describe('neutral editor with legal attribution', () => {
   });
 
   afterEach(() => {
+    vi.unstubAllEnvs();
     document.querySelector('#branding-fixture')?.remove();
     document.querySelector('#oo-local-chrome-css')?.remove();
   });
-  it('hides product marks but preserves the About entry, copyright and version', () => {
+  it('keeps product marks in About with copyright and version, away from the header', () => {
     const doc = document;
     const fixture = doc.createElement('section');
     fixture.id = 'branding-fixture';
@@ -58,15 +59,31 @@ describe('neutral editor with legal attribution', () => {
       <label class="asc-about-companyname">Ascensio System SIA</label>
       <label id="id-about-licensor-version-name">9.3.0</label></div>`;
     injectLocalChromeCss(doc);
-    for (const selector of ['#header-logo', '.asc-about-office', '#id-about-company-logo']) {
-      expect(window.getComputedStyle(doc.querySelector(selector)!).display).toBe('none');
-    }
-    for (const selector of ['#left-btn-about', '.asc-about-companyname', '#id-about-licensor-version-name']) {
+    expect(window.getComputedStyle(doc.querySelector('#header-logo')!).display).toBe('none');
+    for (const selector of [
+      '#left-btn-about',
+      '.asc-about-office',
+      '#id-about-company-logo',
+      '.asc-about-companyname',
+      '#id-about-licensor-version-name',
+    ]) {
       expect(window.getComputedStyle(doc.querySelector(selector)!).display).not.toBe('none');
     }
   });
 
+  it('pins both source links to the build, not a moving branch', () => {
+    const sha = 'a'.repeat(40);
+    vi.stubEnv('VITE_OFFICE_SOURCE_REVISION', sha);
+    const doc = document.implementation.createHTMLDocument('Editor');
+    doc.body.innerHTML = '<div id="about-menu-panel"><p>Ascensio System SIA</p></div>';
+    installAboutSourceNotice(doc);
+    const repo = 'https://github.com/lawseekdog/lawseekdog-office';
+    expect(doc.querySelector('a[href="' + repo + '/tree/' + sha + '"]')).not.toBeNull();
+    expect(doc.querySelector('a[href="' + repo + '/archive/' + sha + '.zip"]')).not.toBeNull();
+  });
+
   it('offers source, license, copyright and warranty information from About', () => {
+    vi.stubEnv('VITE_OFFICE_SOURCE_REVISION', 'content:' + 'b'.repeat(64));
     const doc = document.implementation.createHTMLDocument('Editor');
     doc.body.innerHTML = '<div id="about-menu-panel"><p>Ascensio System SIA</p></div>';
     installAboutSourceNotice(doc);

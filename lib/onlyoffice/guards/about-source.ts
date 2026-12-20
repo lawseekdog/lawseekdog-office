@@ -2,14 +2,14 @@
  * Guard 12: legal attribution for the modified editor, independent of product marks.
  * The vendor's copyright and version remain; this adds the modified-version
  * notice, warranty disclaimer, license and source links. See NOTICE for the
- * decision to omit product branding.
+ * scope of attribution in the editor.
  *
  * The pane is populated lazily -- `#about-menu-panel` exists from boot but is
  * empty until the user opens it -- so this watches for the content to arrive
  * instead of writing once. Appending inside the observed node re-enters the
  * callback; the id check is what stops that after one pass.
  *
- * Legal text is additive; guards/chrome.ts hides only product branding.
+ * The original vendor marks and version remain visible in this panel.
  */
 const NOTICE_ID = 'oo-source-notice';
 const SOURCE_URL = 'https://github.com/lawseekdog/lawseekdog-office';
@@ -35,12 +35,23 @@ function renderNotice(doc: Document, panel: HTMLElement): void {
 
   const source = doc.createElement('div');
   source.textContent = 'Source code (AGPL-3.0): ';
+  // A content digest from a metadata-free archive is not a Git revision.
+  const revision = import.meta.env.VITE_OFFICE_SOURCE_REVISION;
+  const pinned = revision && /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(revision);
   const link = doc.createElement('a');
-  link.href = SOURCE_URL;
+  link.href = pinned ? SOURCE_URL + '/tree/' + revision : SOURCE_URL;
   link.target = '_blank';
   link.rel = 'noopener noreferrer';
-  link.textContent = SOURCE_URL;
+  link.textContent = pinned ? 'View source (' + revision.slice(0, 12) + ')' : SOURCE_URL;
   source.appendChild(link);
+  if (pinned) {
+    const archive = doc.createElement('a');
+    archive.href = SOURCE_URL + '/archive/' + revision + '.zip';
+    archive.target = '_blank';
+    archive.rel = 'noopener noreferrer';
+    archive.textContent = 'Download source (.zip)';
+    source.append(' · ', archive);
+  }
   box.appendChild(source);
 
   const legal = doc.createElement('div');

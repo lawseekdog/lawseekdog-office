@@ -7,7 +7,6 @@
  *
  * Pushed events (no id): `office:selection`, `office:ai-edits-changed`.
  */
-import { getDocmentObj } from '@ranuts/shared/store';
 import {
   acceptAiEdit,
   listAiEdits,
@@ -19,7 +18,6 @@ import {
 } from './ai-edits';
 import { callTool, listTools, openCategory, toolSchema, ToolCallError } from './tools/index';
 import { currentSelection, refreshSelectionSoon, watchSelection } from './selection';
-import { detectLosses, type ContentLoss } from './loss-check';
 import type { OfficeCategory } from './tools/types';
 import { clearHighlight, highlightTextWhenReady } from './highlight';
 import { asHostTheme, setHostTheme } from '../editor-theme';
@@ -42,17 +40,6 @@ function errorPayload(error: unknown): Record<string, unknown> {
 
 function asString(value: unknown): string | undefined {
   return typeof value === 'string' && value ? value : undefined;
-}
-
-/** Content the saved bytes lack compared with the file that was opened. */
-export async function savedLosses(saved: File): Promise<ContentLoss[]> {
-  const original = getDocmentObj()?.file;
-  if (!original) return [];
-  try {
-    return await detectLosses(new Uint8Array(await original.arrayBuffer()), new Uint8Array(await saved.arrayBuffer()));
-  } catch {
-    return [];
-  }
 }
 
 /** The lawyer asked the assistant about the selected passage (the editor's "AI 编辑"). */
