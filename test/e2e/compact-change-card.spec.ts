@@ -4,8 +4,8 @@ import { openCompact } from './lib/compact-embed';
 import { buildDocx } from './lib/ooxml';
 
 /**
- * The card of a tracked change stands beside the text, as in Word, and never on it, while the page stays in the middle of
- * the view (guard: markup-area). The change is far down the document, so its card must not lose the place either.
+ * The A4 page stays fitted to the viewport width (never shrunk or shifted aside for cards), and an open tracked-change
+ * or comment card stands strictly outside the right edge of the A4 page in a horizontally scrollable markup area.
  */
 const change = (id: number, text: string) =>
   `<w:p><w:r><w:t>Fee </w:t></w:r><w:ins w:id="${id}" w:author="Reviewer" w:date="2026-01-23T09:17:00Z"><w:r><w:t>${text}</w:t></w:r></w:ins></w:p>`;
@@ -28,24 +28,27 @@ const look = (frame: Frame) =>
   frame.evaluate(() => {
     const control = (window as any).Asc.editor.WordControl;
     const page = control.m_oDrawingDocument.m_arrPages[Math.max(0, control.m_oDrawingDocument.m_lDrawingFirst)];
-    const px = ((96 / 25.4) * control.m_nZoomValue) / 100;
-    const from = document.getElementById('id_viewer')!.getBoundingClientRect().left;
+    const viewer = document.getElementById('id_viewer')!.getBoundingClientRect();
     const card = document.getElementById('id-popover');
-    const box = card?.getBoundingClientRect();
+    const winBox = card?.closest<HTMLElement>('.asc-window')?.getBoundingClientRect();
+    const box = winBox ?? card?.getBoundingClientRect();
     return {
-      shown: !!card && box!.width > 0 && getComputedStyle(card).visibility === 'visible',
-      left: box?.left ?? 0,
-      right: box?.right ?? 0,
-      text: [
-        from + page.drawingPage.left + page.margin_left * px,
-        from + page.drawingPage.left + page.margin_right * px,
-      ],
-      /** How far the page stands from the middle of the view. */
+      zoom: control.m_nZoomValue,
+      zoomType: control.m_nZoomType,
+      shown: !!card && (box?.width ?? 0) > 0 && getComputedStyle(card).display !== 'none',
+      cardLeft: box?.left ?? 0,
+      cardRight: box?.right ?? 0,
+      pageLeft: viewer.left + page.drawingPage.left,
+      pageRight: viewer.left + page.drawingPage.right,
+      viewerLeft: viewer.left,
+      viewerRight: viewer.right,
+      scrollX: control.m_dScrollX,
+      maxScrollX: control.m_dScrollX_max,
+      horScrollVisible: !!control.m_bIsHorScrollVisible,
       off: Math.abs(
         (page.drawingPage.left + page.drawingPage.right) / 2 -
           control.m_oEditor.HtmlElement.getBoundingClientRect().width / 2,
       ),
-      view: from + control.m_oEditor.HtmlElement.getBoundingClientRect().width,
       scrollY: control.m_dScrollY,
     };
   });
@@ -55,42 +58,82 @@ async function showLast(page: Page) {
   expect(await post(page, 'show', 'office:revision-show', { id: changes.at(-1).id })).toMatchObject({ ok: true });
 }
 
-test.describe('the card of a tracked change (compact chrome)', () => {
+test.describe('fit-to-width A4 page with right-side scrollable markup card (compact chrome)', () => {
   test.describe.configure({ timeout: 120_000 });
 
-  for (const width of [1400, 900, 820])
-    test(`stands right of the text at ${width} px, with the text whole`, async ({ page }) => {
+  for (const width of [1047, 820, 640])
+    test(`keeps the full A4 page fitted to ${width} px and scrolls sideways to reveal the card outside A4`, async ({
+      page,
+    }) => {
       await page.setViewportSize({ width, height: 800 });
       const frame = await openCompact(page, 'changes.docx', contract(), 'documenteditor');
-      await expect.poll(async () => (await look(frame)).off).toBeLessThan(3);
+
+      // Initial state: whole A4 page fits cleanly inside the viewport, centered with zero clipping.
+      await expect
+        .poll(async () => {
+          const at = await look(frame);
+          return {
+            fitToWidth: at.zoomType === 1,
+            centred: at.off < 3,
+            pageWhole: at.pageLeft >= at.viewerLeft && at.pageRight <= at.viewerRight,
+            noHorScroll: !at.horScrollVisible,
+          };
+        })
+        .toEqual({ fitToWidth: true, centred: true, pageWhole: true, noHorScroll: true });
+
+      const baseZoom = (await look(frame)).zoom;
+
+      // Open the tracked change card far down the document: A4 zoom & centered position stay untouched!
       await showLast(page);
       await expect.poll(async () => (await look(frame)).scrollY).toBeGreaterThan(500);
-      // The card grows into its place and a narrow view makes way for it: judged once both have come to rest.
       await expect
         .poll(async () => {
           const at = await look(frame);
           return {
             shown: at.shown,
-            besideText: at.left >= at.text[1],
-            inView: at.right <= at.view,
-            textWhole: at.text[0] >= 0,
+            sameZoom: at.zoom === baseZoom,
+            centred: at.off < 3,
+            pageWhole: at.pageLeft >= at.viewerLeft && at.pageRight <= at.viewerRight,
+            outsideA4: at.cardLeft >= at.pageRight + 8,
+            canScrollRight: at.horScrollVisible && at.maxScrollX > 150,
+            scrollStillAtZero: at.scrollX === 0,
           };
         })
-        .toEqual({ shown: true, besideText: true, inView: true, textWhole: true });
-      if (width === 1400) expect((await look(frame)).off).toBeLessThan(3);
-      // Away from the change the card closes and the page is back in the middle.
+        .toEqual({
+          shown: true,
+          sameZoom: true,
+          centred: true,
+          pageWhole: true,
+          outsideA4: true,
+          canScrollRight: true,
+          scrollStillAtZero: true,
+        });
+
+      // Scrolling right brings the entire card into the viewport while staying strictly outside the A4 page.
+      await frame.evaluate(() => {
+        const control = (window as any).Asc.editor.WordControl;
+        control.m_oScrollHorApi.scrollToX(control.m_dScrollX_max);
+      });
+      await expect
+        .poll(async () => {
+          const at = await look(frame);
+          return {
+            outsideA4: at.cardLeft >= at.pageRight + 8,
+            cardInView: at.cardLeft >= at.viewerLeft && at.cardRight <= at.viewerRight,
+          };
+        })
+        .toEqual({ outsideA4: true, cardInView: true });
+
+      // Moving away closes the card, hides the horizontal scrollbar, and returns the centered A4 page.
       await frame.evaluate(() => (window as any).Asc.editor.WordControl.m_oLogicDocument.MoveCursorToStartPos(false));
       await frame.evaluate(() =>
         (window as any).Asc.editor.WordControl.m_oLogicDocument.Document_UpdateInterfaceState(),
       );
-      await expect.poll(async () => (await look(frame)).off).toBeLessThan(3);
+      await expect
+        .poll(async () => {
+          const at = await look(frame);
+          return { noHorScroll: !at.horScrollVisible, scrollReset: at.scrollX === 0, centred: at.off < 3 };
+        })
+        .toEqual({ noHorScroll: true, scrollReset: true, centred: true });
     });
-
-  test('does not open over the text where there is no room for both', async ({ page }) => {
-    await page.setViewportSize({ width: 640, height: 800 });
-    const frame = await openCompact(page, 'changes.docx', contract(), 'documenteditor');
-    await showLast(page);
-    await expect.poll(async () => (await look(frame)).scrollY).toBeGreaterThan(500);
-    expect((await look(frame)).shown).toBe(false);
-  });
 });

@@ -190,16 +190,16 @@ describe('office:revisions-reject', () => {
 });
 
 describe('the size of the sheet', () => {
-  it('is drawn smaller while there is too little room, and at its own size again afterwards', () => {
+  it('follows the editor width across narrow and wide viewports', () => {
     const api = startEditor();
     configureWordReview(undefined, session.signal, 'xiaojian');
-    expect(api.zoomFitToWidth).not.toHaveBeenCalled();
+    expect(api.zoomFitToWidth).toHaveBeenCalledOnce();
     resize(72);
     expect(zoom).toMatchObject({ m_nZoomValue: 72, m_nZoomType: 1 });
     resize(85);
     expect(zoom.m_nZoomValue).toBe(85);
-    resize(140);
-    expect(zoom).toMatchObject({ m_nZoomValue: 100, m_nZoomType: 0 });
+    resize(127);
+    expect(zoom).toMatchObject({ m_nZoomValue: 127, m_nZoomType: 1 });
   });
 
   it('stays as the lawyer set it', () => {

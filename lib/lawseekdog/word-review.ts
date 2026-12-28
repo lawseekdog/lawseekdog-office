@@ -64,42 +64,13 @@ function reviewInk(win: WordWindow, signal: AbortSignal) {
 }
 
 /**
- * Beside the findings there is often less room than a sheet needs. It is then drawn smaller, so that no line is cut off, and
- * back at its own size when there is room again. A zoom the lawyer picked is left alone from then on.
+ * Keep the A4 sheet fitted to the editor viewport width across both narrow and wide containers,
+ * yielding immediately if the lawyer manually picks a fixed zoom level.
  */
-function fitSheet(win: Window, api: WordApi, signal: AbortSignal) {
+function fitSheet(api: WordApi) {
   const control = api.WordControl;
-  if (!control?.calculate_zoom_FitToWidth || !api.zoomFitToWidth || !api.zoom) return;
-  let set = control.m_nZoomValue;
-  let narrow = false;
-  const stop = new AbortController();
-  signal.addEventListener('abort', () => stop.abort(), { once: true });
-  const fit = () => {
-    const room = control.calculate_zoom_FitToWidth!();
-    if (!(room > 0)) return;
-    if (room < 100) {
-      api.zoomFitToWidth!();
-      narrow = true;
-    } else if (narrow) {
-      api.zoom!(100);
-      narrow = false;
-    }
-    set = control.m_nZoomValue;
-  };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  win.addEventListener(
-    'resize',
-    () => {
-      // Following the width (type 1) the editor changes the zoom itself on every resize.
-      if (narrow ? control.m_nZoomType !== 1 : control.m_nZoomValue !== set) return stop.abort();
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (!stop.signal.aborted) fit();
-      }, 120);
-    },
-    { signal: stop.signal },
-  );
-  fit();
+  if (!control || !api.zoomFitToWidth) return;
+  if (control.m_nZoomType !== 1) api.zoomFitToWidth();
 }
 
 /** Opt-in Word review session. Do not change the file's global tracking setting. */
@@ -136,7 +107,7 @@ export function configureWordReview(name: unknown, signal: AbortSignal, assistan
     api.asc_SetLocalTrackRevisions(true);
     api.asc_SetDisplayModeInReview(win.Asc.c_oAscDisplayModeInReview.Edit);
     reviewInk(win, signal);
-    fitSheet(win as unknown as Window, api, signal);
+    fitSheet(api);
     configured = signal;
   }
   if (typeof name === 'string' && name.trim() !== user.get_FullName()) {

@@ -1,64 +1,93 @@
 /**
- * 21. Where the card of a tracked change or a comment stands: right of the text, as in Word, never on it.
+ * 21. Where the card of a tracked change or a comment stands: strictly outside the right edge of the A4 page, never
+ * covering the page or forcing the page to shrink or shift aside.
  *
- * The page stays in the middle of the view. Its own margin and the ground beside it are the card's place, and the card is as
- * wide as they allow. Where they are too narrow for a readable card, the page glides aside while the card is open and
- * returns to the middle once it has closed. In a view that cannot hold text and card side by side the page never moves, a
- * change opens no card (its colours show it; the context menu accepts and rejects), and a comment, which can be read nowhere
- * else, opens inside the frame.
+ * The page keeps its own fit-to-width zoom and centered resting position (scrollX = 0). Whenever an open card extends
+ * beyond the right edge of the editor viewport, the horizontal canvas width expands to the right only so the native
+ * horizontal scrollbar lets the reader pan sideways into the markup area and back to the whole page, without ever
+ * narrowing or overlapping the page itself.
  */
-const WIDEST = 240;
-const NARROWEST = 152;
-/** The card's width beside a page that had to move: wider would only push the page further. */
-const BESIDE_MOVED = 176;
-/** Between the text and the card, and between either and the frame. */
-const GAP = 8;
-const PX_PER_MM = 96 / 25.4;
-const GLIDE_MS = 160;
-/** A card that closes while the next one opens leaves the page where it is. */
+const CARD_WIDTH = 240;
+/** Space between the page's right edge and the card, and between the card and the far right scroll boundary. */
+const GAP = 12;
+/** A card that closes while the next one opens keeps the horizontal scroll area steady. */
 const REST_AFTER_MS = 280;
 
-export interface CardPlace {
+export interface CardLayout {
+  /** Card left edge in editor-viewport CSS pixels (always strictly greater than the page's right edge). */
   readonly left: number;
   readonly width: number;
-  /** How far the page has to move to the left for it. */
-  readonly shift: number;
+  /** Visible width of the editor viewport in CSS pixels. */
+  readonly viewWidth: number;
+  /** Total horizontal document width needed so the user can scroll to see the whole card. */
+  readonly documentWidth: number;
+  /** Maximum horizontal scroll offset (0 when the whole page and card already fit in view). */
+  readonly maxScrollX: number;
 }
 
-/** The card's place, all in pixels of the view, for text that rests between `left` and `right`. */
-export function cardPlace(view: number, text: { left: number; right: number }): CardPlace | null {
-  const free = view - text.right - 2 * GAP;
-  if (free >= NARROWEST) return { left: text.right + GAP, width: Math.min(WIDEST, Math.floor(free)), shift: 0 };
-  const width = Math.min(BESIDE_MOVED, Math.floor(view - (text.right - text.left) - 3 * GAP));
-  if (width < NARROWEST) return null;
-  const left = view - GAP - width;
-  return { left, width, shift: text.right + GAP - left };
+/**
+ * Pure geometry for the markup card and right-side horizontal scroll extent.
+ * - `pageRightAtZero`: right edge of the A4 page when horizontal scroll is 0.
+ * - `scrollX`: current horizontal scroll offset (>= 0).
+ * - `naturalDocWidth`: the vendor's document width without markup extension.
+ */
+export function markupLayout(
+  viewWidth: number,
+  pageRightAtZero: number,
+  naturalDocWidth: number,
+  scrollX = 0,
+): CardLayout {
+  const cardLeftAtZero = Math.round(pageRightAtZero + GAP);
+  const needed = Math.ceil(cardLeftAtZero + CARD_WIDTH + GAP);
+  const documentWidth = needed > viewWidth ? Math.max(naturalDocWidth, needed) : naturalDocWidth;
+  const maxScrollX = Math.max(0, documentWidth - viewWidth);
+  const clampedScroll = Math.max(0, Math.min(scrollX, maxScrollX));
+  return {
+    left: Math.round(cardLeftAtZero - clampedScroll),
+    width: CARD_WIDTH,
+    viewWidth: Math.round(viewWidth),
+    documentWidth,
+    maxScrollX,
+  };
 }
 
-type Page = { margin_left: number; margin_right: number; drawingPage: { left: number; right: number } };
-/** The vendor's document view, as far as placing pages goes. */
+type Page = {
+  width_mm?: number;
+  margin_left: number;
+  margin_right: number;
+  drawingPage: { left: number; right: number };
+};
+
+/** The vendor's document view, as far as placing pages and horizontal scrolling go. */
 export interface MarkupControl {
   m_nZoomValue: number;
   m_dDocumentWidth: number;
   m_dScrollX: number;
+  m_dScrollX_max?: number;
   m_oEditor: { HtmlElement: { width: number } };
   m_oDrawingDocument: { m_arrPages: Page[]; m_lDrawingFirst: number; m_lDrawingEnd: number };
+  m_oScrollHorApi?: { scrollToX?: (x: number) => void };
+  CalculateDocumentSize?: () => void;
+  checkNeedHorScroll?: () => boolean;
+  UpdateScrolls?: () => void;
   OnCalculatePagesPlace: () => void;
-  OnScroll: () => void;
+  OnScroll: (arg?: unknown) => void;
 }
 
 export interface MarkupArea {
-  /** The open card's place, or null when it has none beside the text. `ready` is false while the page still moves aside. */
-  open(): (Pick<CardPlace, 'left' | 'width'> & { ready: boolean }) | null;
-  /** The card has closed. */
+  /** Place the open card strictly right of the page and expand horizontal scroll on the right if needed. */
+  open(): Pick<CardLayout, 'left' | 'width' | 'viewWidth'> | null;
+  /** Scroll horizontally just enough to bring an actively edited card (e.g. new comment textarea) into view. */
+  reveal(): void;
+  /** The card has closed: restore the natural document width and scroll state after a brief settle window. */
   close(): void;
 }
 
-/** `moved` is called when the page has come to rest beside the card. */
+/** `onLayout` is called whenever scrolling or resizing moves the page so the open card tracks its right edge. */
 export function installMarkupArea(
   win: Window,
   control: MarkupControl | undefined,
-  moved: () => void,
+  onLayout: () => void,
 ): MarkupArea | undefined {
   const place = control?.OnCalculatePagesPlace;
   if (!control || typeof place !== 'function') return undefined;
@@ -67,70 +96,158 @@ export function installMarkupArea(
       ?.retinaPixelRatio ?? 1;
   const view = () => control.m_oEditor.HtmlElement.width / ratio();
 
-  let shift = 0;
-  let target = 0;
-  let glide = 0;
-  let later: number | undefined;
+  let cardOpen = false;
+  let naturalDocWidth = control.m_dDocumentWidth;
+  let recalculatingSize = false;
+  let syncing = false;
+  let closeTimer: number | undefined;
 
-  // The vendor centres pages in the view, or, once scrolled or wider than it, in the width that slides under it.
+  const visiblePages = (): Page[] => {
+    const { m_arrPages: pages, m_lDrawingFirst: first, m_lDrawingEnd: end } = control.m_oDrawingDocument;
+    return pages.slice(Math.max(0, first), Math.max(0, first, end) + 1);
+  };
+
+  const pageWidthPx = (): number => {
+    const seen = visiblePages();
+    const drawn = seen.reduce((max, page) => Math.max(max, page.drawingPage.right - page.drawingPage.left), 0);
+    if (drawn > 0) return drawn;
+    return Math.max(0, naturalDocWidth - 40);
+  };
+
+  const naturalCenter = (viewWidth: number): number =>
+    naturalDocWidth > viewWidth ? naturalDocWidth / 2 : viewWidth / 2;
+
+  const pageRightAtZero = (viewWidth: number): number => {
+    const width = pageWidthPx();
+    return Math.trunc(naturalCenter(viewWidth)) - (width >> 1) + width;
+  };
+
+  const desiredDocumentWidth = (): number => {
+    if (!cardOpen) return naturalDocWidth;
+    const vw = view();
+    if (!(vw > 0)) return naturalDocWidth;
+    return markupLayout(vw, pageRightAtZero(vw), naturalDocWidth, control.m_dScrollX).documentWidth;
+  };
+
+  const calcSize = control.CalculateDocumentSize;
+  if (typeof calcSize === 'function') {
+    control.CalculateDocumentSize = function (this: MarkupControl) {
+      recalculatingSize = true;
+      try {
+        return calcSize.call(this);
+      } finally {
+        recalculatingSize = false;
+      }
+    };
+  }
+
+  const checkHor = control.checkNeedHorScroll;
+  if (typeof checkHor === 'function') {
+    control.checkNeedHorScroll = function (this: MarkupControl) {
+      if (recalculatingSize || (!cardOpen && !syncing)) {
+        naturalDocWidth = this.m_dDocumentWidth;
+      }
+      this.m_dDocumentWidth = desiredDocumentWidth();
+      return checkHor.call(this);
+    };
+  }
+
+  const updateScrolls = control.UpdateScrolls;
+  if (typeof updateScrolls === 'function') {
+    control.UpdateScrolls = function (this: MarkupControl) {
+      if (recalculatingSize && typeof checkHor !== 'function') {
+        naturalDocWidth = this.m_dDocumentWidth;
+      }
+      this.m_dDocumentWidth = desiredDocumentWidth();
+      return updateScrolls.call(this);
+    };
+  }
+
+  // Keep the A4 page anchored at its natural centered position (scrollX = 0) even while extra width is added on the
+  // right for the markup card; scrolling right slides the page left and brings the card smoothly into view.
   control.OnCalculatePagesPlace = function (this: MarkupControl) {
-    if (shift === 0) return place.call(this);
-    const scroll = this.m_dScrollX;
-    const wide = scroll !== 0 || this.m_dDocumentWidth > view();
-    const centre = wide ? this.m_dDocumentWidth / 2 - scroll : view() / 2;
-    this.m_dScrollX = this.m_dDocumentWidth / 2 - centre + shift || 0.01;
+    const vw = view();
+    const extra = this.m_dDocumentWidth - naturalDocWidth;
+    if (!cardOpen || extra <= 0 || !(vw > 0)) return place.call(this);
+    const realScroll = this.m_dScrollX;
+    const center = naturalCenter(vw);
+    this.m_dScrollX = this.m_dDocumentWidth / 2 - center + realScroll;
     try {
       place.call(this);
     } finally {
-      this.m_dScrollX = scroll;
+      this.m_dScrollX = realScroll;
     }
   };
 
-  const moveTo = (to: number) => {
-    if (to === target) return;
-    target = to;
-    win.cancelAnimationFrame(glide);
-    const from = shift;
-    const still = win.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-    let start: number | undefined;
-    const step = (now: number) => {
-      start ??= now;
-      const part = still ? 1 : Math.min(1, (now - start) / GLIDE_MS);
-      shift = part === 1 ? to : Math.round(from + (to - from) * (1 - (1 - part) ** 3));
-      control.OnScroll();
-      if (part < 1) glide = win.requestAnimationFrame(step);
-      else if (to !== 0) moved();
+  const origOnScroll = control.OnScroll;
+  if (typeof origOnScroll === 'function') {
+    control.OnScroll = function (this: MarkupControl, arg?: unknown) {
+      const result = origOnScroll.call(this, arg);
+      if (cardOpen && !syncing) onLayout();
+      return result;
     };
-    glide = win.requestAnimationFrame(step);
-  };
+  }
 
-  /** Where the text on the pages in view stands with the page at rest. */
-  const text = () => {
-    const { m_arrPages: pages, m_lDrawingFirst: first, m_lDrawingEnd: end } = control.m_oDrawingDocument;
-    const seen = pages.slice(Math.max(0, first), Math.max(0, first, end) + 1);
-    const px = (PX_PER_MM * control.m_nZoomValue) / 100;
-    return seen.length === 0
-      ? null
-      : {
-          left: shift + Math.min(...seen.map((page) => page.drawingPage.left + page.margin_left * px)),
-          right: shift + Math.max(...seen.map((page) => page.drawingPage.left + page.margin_right * px)),
-        };
+  const syncCanvasWidth = (resetScrollWhenFit: boolean) => {
+    const nextWidth = desiredDocumentWidth();
+    const changed = control.m_dDocumentWidth !== nextWidth;
+    syncing = true;
+    try {
+      control.m_dDocumentWidth = nextWidth;
+      const toggled = control.checkNeedHorScroll?.() ?? false;
+      if (!toggled) {
+        if (changed) control.UpdateScrolls?.();
+        if (resetScrollWhenFit && naturalDocWidth <= view() && control.m_dScrollX > 0) {
+          if (typeof control.m_oScrollHorApi?.scrollToX === 'function') control.m_oScrollHorApi.scrollToX(0);
+          else control.m_dScrollX = 0;
+        }
+        control.OnScroll?.();
+      }
+    } finally {
+      syncing = false;
+    }
   };
 
   return {
     open() {
-      win.clearTimeout(later);
-      later = undefined;
-      const at = text();
-      const card = at && cardPlace(view(), at);
-      moveTo(card ? Math.round(card.shift) : 0);
-      return card && { left: Math.round(card.left), width: card.width, ready: shift === target };
+      win.clearTimeout(closeTimer);
+      closeTimer = undefined;
+      if (!cardOpen) {
+        naturalDocWidth = control.m_dDocumentWidth;
+        cardOpen = true;
+        syncCanvasWidth(false);
+      }
+      const seen = visiblePages();
+      if (seen.length === 0) return null;
+      const vw = view();
+      const pageRight = Math.max(...seen.map((page) => page.drawingPage.right));
+      return {
+        left: Math.round(pageRight + GAP),
+        width: CARD_WIDTH,
+        viewWidth: Math.round(vw),
+      };
+    },
+    reveal() {
+      if (!cardOpen) return;
+      const vw = view();
+      if (!(vw > 0)) return;
+      const layout = markupLayout(vw, pageRightAtZero(vw), naturalDocWidth, control.m_dScrollX);
+      if (layout.maxScrollX <= 0) return;
+      const targetScroll = layout.maxScrollX;
+      if (control.m_dScrollX >= targetScroll - 1) return;
+      if (typeof control.m_oScrollHorApi?.scrollToX === 'function') {
+        control.m_oScrollHorApi.scrollToX(Math.round(targetScroll));
+      } else {
+        control.m_dScrollX = Math.round(targetScroll);
+        control.OnScroll?.();
+      }
     },
     close() {
-      if (target === 0 || later !== undefined) return;
-      later = win.setTimeout(() => {
-        later = undefined;
-        moveTo(0);
+      if (!cardOpen || closeTimer !== undefined) return;
+      closeTimer = win.setTimeout(() => {
+        closeTimer = undefined;
+        cardOpen = false;
+        syncCanvasWidth(true);
       }, REST_AFTER_MS);
     },
   };

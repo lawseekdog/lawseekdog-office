@@ -1,47 +1,85 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { cardPlace, installMarkupArea, type MarkupControl } from '../../lib/onlyoffice/guards/markup-area';
+import { installMarkupArea, markupLayout, type MarkupControl } from '../../lib/onlyoffice/guards/markup-area';
 
 const PX = 96 / 25.4;
-/** The text of an A4 page with 25 mm margins, the page centred in the view. */
-const textAt = (view: number, zoom: number) => {
-  const left = (view - 210 * PX * zoom) / 2;
-  return { left: left + 25 * PX * zoom, right: left + 185 * PX * zoom };
+
+/** An A4 page (210 mm) centered in `view` at `zoom` (1.0 = 100%). */
+const a4Right = (view: number, zoom: number) => {
+  const width = Math.round(210 * PX * zoom);
+  return Math.trunc(view / 2) - (width >> 1) + width;
 };
 
-describe('the place of a card beside the text', () => {
-  it('takes the width that is free there, and leaves the page alone', () => {
-    const text = textAt(954, 1);
-    const card = cardPlace(954, text)!;
-    expect(card.shift).toBe(0);
-    expect(card.left).toBeGreaterThan(text.right);
-    expect(card.left + card.width).toBeLessThan(954);
-    expect(cardPlace(1600, textAt(1600, 1))!.width).toBe(240);
+describe('markup card layout strictly outside the A4 page', () => {
+  it('stands outside the white A4 right edge and adds no horizontal scroll when room already exists', () => {
+    // Wide view zoomed out to 80%: plenty of grey ground beside the A4 sheet.
+    const pageRight = a4Right(1400, 0.8);
+    const natural = Math.round(210 * PX * 0.8) + 40;
+    const layout = markupLayout(1400, pageRight, natural, 0);
+    expect(layout.left).toBeGreaterThan(pageRight);
+    expect(layout.left + layout.width).toBeLessThan(1400);
+    expect(layout.maxScrollX).toBe(0);
+    expect(layout.documentWidth).toBe(natural);
   });
 
-  it('asks the page to move only as far as the card needs, and never past the start of the text', () => {
-    const text = textAt(799, 0.95);
-    const card = cardPlace(799, text)!;
-    expect(card.shift).toBeGreaterThan(0);
-    expect(text.right - card.shift).toBeLessThan(card.left);
-    expect(text.left - card.shift).toBeGreaterThanOrEqual(0);
-    expect(card.left + card.width).toBeLessThan(799);
-  });
+  it('expands horizontal scroll to the right on fit-to-width viewports without shrinking or overlapping the A4 page', () => {
+    for (const [view, zoom] of [
+      [1047, 1.27],
+      [820, 0.98],
+      [640, 0.75],
+    ] as const) {
+      const pageRight = a4Right(view, zoom);
+      const natural = Math.round(210 * PX * zoom) + 40;
+      const atZero = markupLayout(view, pageRight, natural, 0);
+      expect(atZero.left).toBeGreaterThan(pageRight);
+      expect(atZero.maxScrollX).toBeGreaterThan(0);
 
-  it('has none where text and card do not both fit', () => {
-    expect(cardPlace(640, textAt(640, 0.85))).toBeNull();
-    expect(cardPlace(954, textAt(954, 1.5))).toBeNull();
+      // Scrolling all the way right brings the entire 240px card cleanly inside the viewport while staying right of A4.
+      const atEnd = markupLayout(view, pageRight, natural, atZero.maxScrollX);
+      expect(atEnd.left).toBeGreaterThan(pageRight - atZero.maxScrollX);
+      expect(atEnd.left + atEnd.width).toBeLessThan(view);
+      expect(atEnd.width).toBe(240);
+    }
   });
 });
 
-/** The vendor's view as far as it places pages: the page centred in the view, or in the width that slides under it. */
+/** Mirrors OnlyOffice WordControl's horizontal scroll, sizing and page-placement loop. */
 function openView(width: number, zoom: number) {
-  const page = { margin_left: 25, margin_right: 185, drawingPage: { left: 0, right: 0 } };
+  const page = { width_mm: 210, margin_left: 25, margin_right: 185, drawingPage: { left: 0, right: 0 } };
   const control = {
     m_nZoomValue: zoom,
-    m_dDocumentWidth: Math.floor((210 * PX * zoom) / 100) + 40,
+    m_dDocumentWidth: Math.round((210 * PX * zoom) / 100) + 40,
     m_dScrollX: 0,
+    m_dScrollX_max: 0,
+    m_bIsHorScrollVisible: false,
     m_oEditor: { HtmlElement: { width } },
     m_oDrawingDocument: { m_arrPages: [page], m_lDrawingFirst: 0, m_lDrawingEnd: 0 },
+    m_oScrollHorApi: {
+      scrollToX(x: number) {
+        control.m_dScrollX = Math.max(0, Math.min(x, control.m_dScrollX_max));
+        control.OnScroll();
+      },
+    },
+    CalculateDocumentSize() {
+      this.m_dDocumentWidth = Math.round((210 * PX * this.m_nZoomValue) / 100) + 40;
+      this.checkNeedHorScroll();
+      this.UpdateScrolls();
+      this.OnScroll();
+    },
+    checkNeedHorScroll() {
+      const prev = this.m_bIsHorScrollVisible;
+      this.m_bIsHorScrollVisible = this.m_dDocumentWidth > width;
+      if (this.m_bIsHorScrollVisible !== prev) {
+        this.m_dScrollX = 0;
+        this.UpdateScrolls();
+        this.OnScroll();
+        return true;
+      }
+      return false;
+    },
+    UpdateScrolls() {
+      this.m_dScrollX_max = Math.max(0, this.m_dDocumentWidth - width);
+      if (this.m_dScrollX > this.m_dScrollX_max) this.m_dScrollX = this.m_dScrollX_max;
+    },
     OnCalculatePagesPlace() {
       const wide = this.m_dScrollX !== 0 || this.m_dDocumentWidth > width;
       const centre = Math.trunc(wide ? this.m_dDocumentWidth / 2 - this.m_dScrollX : width / 2);
@@ -53,59 +91,75 @@ function openView(width: number, zoom: number) {
       this.OnCalculatePagesPlace();
     },
   };
-  const moved = vi.fn();
-  const area = installMarkupArea(window, control as unknown as MarkupControl, moved)!;
-  control.OnScroll();
-  const textRight = () => page.drawingPage.left + (185 * PX * control.m_nZoomValue) / 100;
+  const onLayout = vi.fn();
+  const area = installMarkupArea(window, control as unknown as MarkupControl, onLayout)!;
+  control.CalculateDocumentSize();
   const centred = () => Math.abs(page.drawingPage.left + page.drawingPage.right - width) < 3;
-  return { control, area, moved, page: page.drawingPage, textRight, centred };
+  return { control, area, onLayout, page: page.drawingPage, centred };
 }
 
-describe('a document view whose card opens and closes', () => {
+describe('a document view whose markup card opens, scrolls and closes', () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
 
-  it('keeps the page in the middle where its margin holds the card', () => {
-    const view = openView(954, 100);
-    expect(view.area.open()).toMatchObject({ ready: true });
-    vi.runAllTimers();
+  it('keeps the full A4 page centered at scrollX = 0 and lets the user scroll right to view the card', () => {
+    const view = openView(1047, 126);
     expect(view.centred()).toBe(true);
-    expect(view.moved).not.toHaveBeenCalled();
-  });
+    expect(view.control.m_bIsHorScrollVisible).toBe(false);
+    const initialLeft = view.page.left;
+    const initialRight = view.page.right;
 
-  it('moves the page aside for the open card, and back to the middle once it has closed', () => {
-    const view = openView(799, 95);
-    expect(view.centred()).toBe(true);
-    expect(view.area.open()).toMatchObject({ ready: false });
-    vi.advanceTimersByTime(400);
-    expect(view.moved).toHaveBeenCalledOnce();
-    const card = view.area.open()!;
-    expect(card.ready).toBe(true);
-    expect(card.left).toBeGreaterThan(view.textRight());
-    expect(card.left + card.width).toBeLessThan(799);
+    // Opening a card never shifts or clips the A4 page at scrollX = 0; it enables horizontal scroll on the right.
+    const card0 = view.area.open()!;
     expect(view.control.m_dScrollX).toBe(0);
+    expect(view.page.left).toBe(initialLeft);
+    expect(view.page.right).toBe(initialRight);
+    expect(view.centred()).toBe(true);
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+    expect(view.control.m_dScrollX_max).toBeGreaterThan(200);
+    expect(card0.left).toBeGreaterThan(view.page.right);
+
+    // Scrolling right moves the page left and glides the full card into view strictly right of the A4 page.
+    view.control.m_oScrollHorApi.scrollToX(view.control.m_dScrollX_max);
+    expect(view.onLayout).toHaveBeenCalled();
+    const cardScrolled = view.area.open()!;
+    expect(cardScrolled.left).toBeGreaterThan(view.page.right);
+    expect(cardScrolled.left + cardScrolled.width).toBeLessThan(1047);
+
+    // Closing restores natural width, hides horizontal scroll, and returns the centered A4 page.
     view.area.close();
     vi.runAllTimers();
+    expect(view.control.m_bIsHorScrollVisible).toBe(false);
+    expect(view.control.m_dScrollX).toBe(0);
     expect(view.centred()).toBe(true);
   });
 
-  it('stays aside while one card closes and the next one opens', () => {
-    const view = openView(799, 95);
+  it('keeps narrow 640px viewports unclipped with full A4 width and scrollable markup card', () => {
+    const view = openView(640, 75);
+    expect(view.page.left).toBeGreaterThan(0);
+    expect(view.page.right).toBeLessThan(640);
+
+    const card = view.area.open()!;
+    expect(card.left).toBeGreaterThan(view.page.right);
+    expect(view.page.left).toBeGreaterThan(0);
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+
+    // reveal() scrolls right so a focused comment textarea is fully visible without overlapping A4.
+    view.area.reveal();
+    const revealed = view.area.open()!;
+    expect(revealed.left).toBeGreaterThan(view.page.right);
+    expect(revealed.left + revealed.width).toBeLessThan(640);
+  });
+
+  it('keeps the horizontal scroll area stable when switching directly from one card to the next', () => {
+    const view = openView(900, 108);
     view.area.open();
-    vi.advanceTimersByTime(400);
-    const before = view.page.left;
+    const docWidth = view.control.m_dDocumentWidth;
     view.area.close();
     vi.advanceTimersByTime(100);
     view.area.open();
     vi.runAllTimers();
-    expect(view.page.left).toBe(before);
-  });
-
-  it('never moves the page where there is no place for a card', () => {
-    const view = openView(640, 85);
-    const before = { ...view.page };
-    expect(view.area.open()).toBeNull();
-    vi.runAllTimers();
-    expect(view.page).toEqual(before);
+    expect(view.control.m_dDocumentWidth).toBe(docWidth);
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
   });
 });
