@@ -201,6 +201,39 @@ window.addEventListener('message', (event) => {
 
 ---
 
+## 合同审阅模式
+
+可编辑的 Word 文档打开后，发送 `sendEditorCommand('office:word-review', {})`，在当前文档启用本地跟踪修订，新增用绿色下划线，删除用红色删除线。返回 `{ ok: true, reviewerName, tracking }`。颜色仅用于编辑器显示，不写入正文。此操作不修改文件的全局修订设置，也不会接受建议。
+
+使用同一命令传入 `{ reviewerName: '审阅人' }`，更改当前文档后续人工修订的署名。名称去除首尾空白后限 1 至 64 个 UTF-16 码元，禁止控制字符和格式控制符。历史修订、助手署名和账号姓名均保持不变。切换文件后需重新配置。只读文件返回 `READ_ONLY`，非 Word 编辑器返回 `NOT_WORD`，名称无效返回 `BAD_ARGUMENT`。
+
+启用后，编辑区放不下整页宽度时按页宽缩小显示，放得下时恢复 100%。用户自己调过缩放后不再跟随。
+
+纸张始终居中。修订和批注的卡片排在版心右侧，不压正文，宽度随右侧空白而定。空白不够时，纸张只在卡片打开期间向左让开，关闭后回到居中。版心和卡片放不下时，点修订不弹卡片，在右键菜单里同意或否决，批注仍在编辑区内打开。
+
+### 把审查意见写进正文
+
+审阅模式启用后，在 `office:call` 的 `payload` 中加 `author: 'reviewer'`，这次改动以当前审阅人的名义写成修订。不加时仍署助手的名字。未启用审阅模式时返回 `NOT_READY`。
+
+`doc_insert_paragraphs` 的 `like` 参数填一个段落的元素序号，新段落沿用该段的缩进、间距、对齐和字体，不沿用它的编号。
+
+### 撤回一段范围内的修订
+
+发送 `sendEditorCommand('office:revisions-reject', { from, to, authors })`，撤回正文元素 `from` 至 `to`（不含）之间由 `authors` 署名的修订，返回 `{ ok: true, rejected }`。`from` 和 `to` 与 `doc_read` 的元素序号一致，`authors` 至少一个，按显示名精确匹配。范围外的修订和其他人的修订保持不变，新增的整段会一并移除。文件重新打开后没有助手改动的标识时，用这个命令撤回。参数无效返回 `BAD_ARGUMENT`。
+
+## 查看和定位 Word 修订
+
+在 `document:opened` 后发送 `office:revisions`，可按文档顺序读取尚未接受或拒绝的跟踪修订，包括打开文件时已有的修订。普通评论单独存储，不计入修订总数。读取和定位都不会改动正文或作出审阅决定。
+
+这两个命令都通过 `office:result` 应答。父页面应同时核对 `event.origin`、`event.source === iframe.contentWindow` 和外层请求 `id`，在上面的 `document:*` 过滤之前接收这类应答。
+
+- `sendEditorCommand('office:revisions', { offset: 0, limit: 100 })`。两个参数均可省略。`offset` 是从 0 开始的偏移，`limit` 默认为 100，允许 1 至 200 的整数。成功应答的 `payload` 为 `{ ok: true, total, changes }`。每条包含 `id`、`kind`、`text`、`author` 和 `timestamp`。修订类型为 `inserted`、`deleted`、`paragraph_inserted`、`paragraph_deleted` 或 `formatting`。文本预览最多 400 个字符，格式修订可无文本。作者为显示名，缺失时为空串。时间为 Unix 毫秒数，缺失时为 `null`。
+- `sendEditorCommand('office:revision-show', { id: change.id })`。使用列表返回的修订标识，在编辑器内选中该处并显示原生审阅气泡。成功返回 `{ ok: true, shown: true }`。不要持久化修订标识，切换文件或重新加载编辑器时需丢弃旧列表。
+
+失败时返回 `{ ok: false, code, message }`。若修订已变化导致 `NO_SUCH_REVISION`，重新读取列表并让用户重新选择。同一文档可能存在作者、时间和内容完全相同的多处修订，不可用这些字段或旧行号代替标识定位。
+
+---
+
 ## 消息类型参考
 
 | 方向            | 类型                        | 说明                                       |

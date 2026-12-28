@@ -471,6 +471,26 @@ export const docHelpers = (Api: BuilderApi) => {
     const p = paras[0];
     return p && p.GetPosInParent ? p.GetPosInParent() : -1;
   };
+  /**
+   * Give new paragraph `p` the look of its neighbour `like`: indents, spacing and alignment, and the font of its longest run.
+   * Contracts carry these on the paragraph itself, not in a style. The neighbour's own number is not taken.
+   */
+  const dress = (p: any, like: any) => {
+    const settings = like.Paragraph.Pr.Copy();
+    settings.NumPr = undefined;
+    settings.PageBreakBefore = undefined;
+    p.Paragraph.SetPr(settings);
+    let longest: any = null;
+    const walk = (content: any[]) => {
+      for (const el of content || []) {
+        if (el instanceof AscWord.Run) {
+          if (!longest || el.GetText().length > longest.GetText().length) longest = el;
+        } else if (el && Array.isArray(el.Content)) walk(el.Content);
+      }
+    };
+    walk(like.Paragraph.Content);
+    if (longest) for (const el of p.Paragraph.Content) if (el instanceof AscWord.Run) el.SetPr(longest.Pr.Copy());
+  };
   const newParagraph = (text: string, style: string | undefined, level: number | undefined) => {
     const p = Api.CreateParagraph();
     const lines = String(text || '').split('\n');
@@ -499,6 +519,7 @@ export const docHelpers = (Api: BuilderApi) => {
     find,
     paragraphIndexOf,
     newParagraph,
+    dress,
     wordDiff,
     markedText,
     markedBlock,
@@ -829,6 +850,7 @@ export const docTools: OfficeTool<any, any>[] = [
       properties: {
         index: int('Anchor element index; -1 appends at the end.'),
         position: { type: 'string', enum: ['before', 'after'], description: 'Default after.' },
+        like: int('Element index of a paragraph whose indents, spacing and font the new ones take.'),
         paragraphs: {
           type: 'array',
           description: 'Paragraphs to insert.',
@@ -851,6 +873,7 @@ export const docTools: OfficeTool<any, any>[] = [
       a: {
         index: number;
         position?: 'before' | 'after';
+        like?: number;
         paragraphs: { text: string; level?: number; style?: string }[];
       },
       _Api,
@@ -865,9 +888,13 @@ export const docTools: OfficeTool<any, any>[] = [
         anchor && H.kind(anchor) === 'paragraph' && !H.headingLevel(anchor) && anchor.GetStyle && anchor.GetStyle()
           ? anchor.GetStyle().GetName()
           : undefined;
+      const like = a.like === undefined ? undefined : H.element(a.like);
+      if (like && H.kind(like) !== 'paragraph') H.fail('NOT_A_PARAGRAPH', `element ${a.like} is a ${H.kind(like)}`);
       const first = at;
       for (const p of a.paragraphs) {
-        H.doc.AddElement(at, H.newParagraph(p.text, p.style ?? (p.level ? undefined : inherited), p.level));
+        const created = H.newParagraph(p.text, p.style ?? (p.level ? undefined : inherited), p.level);
+        if (like) H.dress(created, like);
+        H.doc.AddElement(at, created);
         at++;
       }
       return { inserted: a.paragraphs.length, from: first, to: at };

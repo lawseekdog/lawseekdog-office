@@ -35,6 +35,81 @@ test.describe('office tools (real editor)', () => {
     await expect(page.locator('#status')).toHaveText('ready', { timeout: 60_000 });
   });
 
+  test('word: contract review colors live revisions and signs only new manual changes', async ({ page }) => {
+    const body =
+      '<w:p><w:r><w:t>Payment </w:t></w:r><w:del w:id="1" w:author="Prior"><w:r><w:delText>today</w:delText></w:r></w:del><w:ins w:id="2" w:author="Prior"><w:r><w:t>tomorrow</w:t></w:r></w:ins></w:p>';
+    await open(page, 'review.docx', buildDocx('', body));
+    const setup = await page.evaluate(() => post('office:word-review', {}));
+    expect(setup, JSON.stringify(setup)).toMatchObject({ ok: true, tracking: true });
+    expect(await page.evaluate(() => post('document:get-state', {}))).toMatchObject({ dirty: false });
+    const colors = await page.evaluate(() => {
+      const api = (window.__ooFrames.readyEditor() as any).Asc.editor;
+      const p = api.WordControl.m_oLogicDocument.Content[0];
+      return p.Content.filter((r: any) => r.GetReviewType?.()).map((r: any) => {
+        const { r: red, g, b } = r.GetReviewColor();
+        return [r.GetReviewType(), red, g, b];
+      });
+    });
+    expect(colors).toContainEqual([1, 185, 28, 28]);
+    expect(colors).toContainEqual([2, 4, 120, 87]);
+    const setName = (reviewerName: string) =>
+      page.evaluate((name) => post('office:word-review', { reviewerName: name }), reviewerName);
+    expect(await setName('  ')).toMatchObject({ ok: false, code: 'BAD_ARGUMENT' });
+    expect(await setName(' Counsel ')).toMatchObject({ ok: true, reviewerName: 'Counsel', tracking: true });
+    await page.evaluate(() => (window.__ooFrames.readyEditor() as any).Asc.editor.asc_enterText('Before '));
+    expect(await setName('Partner')).toMatchObject({ ok: true, reviewerName: 'Partner' });
+    await page.evaluate(() => (window.__ooFrames.readyEditor() as any).Asc.editor.asc_enterText('After '));
+    const bytes = await page.evaluate(async () => {
+      const saved = await post('document:save', {});
+      return Array.from(new Uint8Array(await saved.file.arrayBuffer()));
+    });
+    const xml = (await zipEntryText(Uint8Array.from(bytes), 'word/document.xml'))!;
+    expect(xml).toContain('w:author="Counsel"');
+    expect(xml).toContain('w:author="Partner"');
+    expect(xml.match(/w:author="Prior"/g)).toHaveLength(2);
+    expect(xml).not.toMatch(/w:color[^>]*w:val="(?:B91C1C|047857)"/i);
+    await open(page, 'another.docx', buildDocx('A different contract.'));
+    expect(await page.evaluate(() => post('office:word-review', {}))).toMatchObject({
+      ok: true,
+      reviewerName: setup.reviewerName,
+    });
+  });
+
+  test('word: navigate imported revisions with identical text and inspect the native review balloon', async ({
+    page,
+  }) => {
+    const stamp = '2026-01-23T09:17:00Z';
+    const paragraph = (id: number) =>
+      `<w:p><w:r><w:t>Fee </w:t></w:r><w:ins w:id="${id}" w:author="Reviewer" w:date="${stamp}"><w:r><w:t>due</w:t></w:r></w:ins></w:p>`;
+    const filler = '<w:p><w:r><w:t>Unchanged</w:t></w:r></w:p>'.repeat(90);
+    const removal = '<w:p><w:del w:id="3" w:author="Reviewer"><w:r><w:delText>today</w:delText></w:r></w:del></w:p>';
+    await open(page, 'imported.docx', buildDocx('', paragraph(1) + filler + paragraph(2) + removal));
+    const get = () => page.evaluate(() => post('office:revisions', {}));
+    const revisions = await get();
+    const entry = { kind: 'inserted', text: 'due', author: 'Reviewer', timestamp: Date.parse(stamp) };
+    expect(revisions).toMatchObject({
+      ok: true,
+      total: 3,
+      changes: [entry, entry, { kind: 'deleted', text: 'today', timestamp: null }],
+    });
+    const id = revisions.changes[1].id;
+    expect(id).not.toBe(revisions.changes[0].id);
+    expect(await page.evaluate(() => post('office:revisions', { offset: 1, limit: 1 }))).toEqual({
+      ok: true,
+      total: 3,
+      changes: [revisions.changes[1]],
+    });
+    expect(await page.evaluate((id) => post('office:revision-show', { id }), id)).toEqual({ ok: true, shown: true });
+    const editor = page.frameLocator('iframe').first().frameLocator('iframe[name="frameEditor"]');
+    await expect(editor.getByText('Reviewer', { exact: true })).toBeVisible();
+    expect(
+      await page.evaluate(() => (window.__ooFrames.readyEditor() as any).Asc.editor.WordControl.m_dScrollY),
+    ).toBeGreaterThan(500);
+    expect(await get()).toEqual(revisions);
+    expect(await page.evaluate(() => post('office:ai-edits', {}))).toEqual({ ok: true, edits: [] });
+    expect(await page.evaluate(() => post('document:get-state', {}))).toMatchObject({ dirty: false });
+  });
+
   test('word: read, edit as the assistant, undo only the assistant edit', async ({ page }) => {
     await open(page, 'tools.docx', buildDocx('Party A pays the fee. Party B signs the contract.'));
 
@@ -522,7 +597,8 @@ test.describe('office tools (real editor)', () => {
         readonly: !!win.Asc.editor.isRestrictionView?.(),
       };
     });
-    expect(shown).toMatchObject({ selected: 'The cited clause sits at the very end.', readonly: true });
+    // The highlight is the only mark: the search's own selection, drawn as a second one over it, is taken back.
+    expect(shown).toMatchObject({ selected: '', readonly: true });
     expect(shown.scrollY).toBeGreaterThan(500);
     // Where the match is drawn in the view, as a fraction of the view's height (0 = top edge, 1 = bottom edge).
     const inView = () =>
