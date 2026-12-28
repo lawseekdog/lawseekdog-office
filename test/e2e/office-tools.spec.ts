@@ -631,4 +631,80 @@ test.describe('office tools (real editor)', () => {
     expect(JSON.stringify(absent)).toContain('NOT_FOUND');
     expect(await page.evaluate(() => post('office:highlight-clear', {}))).toMatchObject({ ok: true });
   });
+
+  test('word: doc_batch applies mixed tracked edits in one pass and office:mark-clean resets dirty for later typing', async ({
+    page,
+  }) => {
+    const body = [
+      '<w:p><w:r><w:t>Agreement Title</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>Article 1 Penalty</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>The penalty is 50 percent.</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>Article 2 Termination</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>Either party may terminate anytime.</w:t></w:r></w:p>',
+      '<w:p><w:r><w:t>Signature:</w:t></w:r></w:p>',
+    ].join('');
+    await open(page, 'batch-review.docx', buildDocx('', body));
+    expect(await page.evaluate(() => post('office:word-review', { reviewerName: 'Counsel' }))).toMatchObject({
+      ok: true,
+      reviewerName: 'Counsel',
+      tracking: true,
+    });
+
+    const batched = await page.evaluate(() =>
+      post('office:call', {
+        name: 'doc_batch',
+        author: 'reviewer',
+        args: {
+          continueOnError: true,
+          operations: [
+            { op: 'replace_text', find: '50 percent', replace: '20 percent', occurrence: 1, matchCase: true },
+            { op: 'replace_text', find: 'does not exist', replace: 'ignored', occurrence: 1, matchCase: true },
+            { op: 'delete_elements', from: 4 },
+            {
+              op: 'insert_paragraphs',
+              index: 4,
+              position: 'after',
+              like: 2,
+              paragraphs: [{ text: 'Notice shall be in writing.' }],
+            },
+            {
+              op: 'insert_paragraphs',
+              index: 4,
+              position: 'after',
+              like: 1,
+              paragraphs: [{ text: 'Article 3 Notice' }],
+            },
+          ],
+        },
+      }),
+    );
+    expect(batched, JSON.stringify(batched)).toMatchObject({
+      ok: true,
+      result: { applied: 4, failed: 1 },
+    });
+
+    const read = await call(page, 'doc_read', { from: 0, to: 20 });
+    const texts = (read.result.items as { text: string }[]).map((item) => item.text);
+    expect(texts[2]).toContain('<del>50</del>');
+    expect(texts[2]).toContain('<ins>20</ins>');
+    expect(texts[4]).toContain('<del>');
+    expect(texts[5]).toContain('Article 3 Notice');
+    expect(texts[6]).toContain('Notice shall be in writing.');
+
+    // Marking clean after batch prepare succeeds without running an x2t export.
+    expect(await page.evaluate(() => post('office:mark-clean', {}))).toMatchObject({ ok: true, marked: true });
+    expect(await page.evaluate(() => post('document:get-state', {}))).toMatchObject({ dirty: false });
+
+    // A later manual edit flips dirty to true; office:mark-clean clears it cleanly and lets the next edit flip dirty again.
+    await page.evaluate(() => (window.__ooFrames.readyEditor() as any).Asc.editor.asc_enterText('Reviewed '));
+    await expect
+      .poll(async () => (await page.evaluate(() => post('document:get-state', {}))).dirty, { timeout: 10_000 })
+      .toBe(true);
+    expect(await page.evaluate(() => post('office:mark-clean', {}))).toMatchObject({ ok: true, marked: true });
+    expect(await page.evaluate(() => post('document:get-state', {}))).toMatchObject({ dirty: false });
+    await page.evaluate(() => (window.__ooFrames.readyEditor() as any).Asc.editor.asc_enterText('More '));
+    await expect
+      .poll(async () => (await page.evaluate(() => post('document:get-state', {}))).dirty, { timeout: 10_000 })
+      .toBe(true);
+  });
 });

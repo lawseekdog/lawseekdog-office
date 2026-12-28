@@ -66,6 +66,15 @@ describe('argument validation', () => {
     const style = OFFICE_TOOLS.find((t) => t.name === 'doc_set_paragraph')!;
     expect(validateArgs(style, { index: 0, align: 'middle' })).toMatch(/align must be one of/);
   });
+
+  it('validates doc_batch arguments', () => {
+    const batch = OFFICE_TOOLS.find((t) => t.name === 'doc_batch')!;
+    expect(
+      validateArgs(batch, { operations: [{ op: 'replace_text', find: 'a', replace: 'b' }], continueOnError: true }),
+    ).toBeNull();
+    expect(validateArgs(batch, {})).toBe('operations is required');
+    expect(validateArgs(batch, { operations: ['not-an-object'] })).toBe('operations[0] must be object, got string');
+  });
 });
 
 describe('detectLosses', () => {

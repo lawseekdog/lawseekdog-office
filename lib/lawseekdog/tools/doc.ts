@@ -576,6 +576,95 @@ const insertTocBody = (a: { index?: number }, Api: BuilderApi, H: H) => {
   return { inserted: true, index: at };
 };
 
+type DocBatchOp =
+  | { op: 'replace_text'; find: string; replace: string; occurrence?: number; matchCase?: boolean }
+  | {
+      op: 'insert_paragraphs';
+      index: number;
+      position?: 'before' | 'after';
+      like?: number;
+      paragraphs: { text: string; level?: number; style?: string }[];
+    }
+  | { op: 'delete_elements'; from: number; to?: number };
+
+const docBatchBody = (a: { operations: DocBatchOp[]; continueOnError?: boolean }, _Api: BuilderApi, H: H) => {
+  const results: Record<string, unknown>[] = [];
+  let applied = 0;
+  let failed = 0;
+  for (const step of a.operations) {
+    try {
+      if (step.op === 'replace_text') {
+        if (typeof step.find !== 'string' || typeof step.replace !== 'string')
+          H.fail('BAD_ARGUMENT', 'replace_text requires string find and replace');
+        const hits = H.find(step.find, step.occurrence, Boolean(step.matchCase));
+        const indices: number[] = [];
+        for (let i = hits.length - 1; i >= 0; i--) {
+          const hit = hits[i];
+          indices.push(H.paragraphIndexOf(hit.range));
+          if (
+            hit.start !== undefined &&
+            hit.end !== undefined &&
+            H.rewriteRange(hit.paragraph, hit.start, hit.end, step.replace, hit.text)
+          )
+            continue;
+          if (hit.range.SetText) hit.range.SetText(step.replace);
+          else {
+            hit.range.Delete();
+            hit.range.AddText(step.replace);
+          }
+        }
+        results.push({ ok: true, op: step.op, replaced: hits.length, indices: indices.reverse() });
+        applied++;
+      } else if (step.op === 'insert_paragraphs') {
+        if (typeof step.index !== 'number' || !Array.isArray(step.paragraphs))
+          H.fail('BAD_ARGUMENT', 'insert_paragraphs requires numeric index and paragraphs array');
+        const count = H.doc.GetElementsCount();
+        let at = step.index < 0 ? count : step.position === 'before' ? step.index : step.index + 1;
+        const anchor = step.index >= 0 ? H.element(step.index) : count ? H.doc.GetElement(count - 1) : null;
+        const inherited =
+          anchor && H.kind(anchor) === 'paragraph' && !H.headingLevel(anchor) && anchor.GetStyle && anchor.GetStyle()
+            ? anchor.GetStyle().GetName()
+            : undefined;
+        const like = step.like === undefined ? undefined : H.element(step.like);
+        if (like && H.kind(like) !== 'paragraph')
+          H.fail('NOT_A_PARAGRAPH', `element ${step.like} is a ${H.kind(like)}`);
+        const first = at;
+        for (const p of step.paragraphs) {
+          const created = H.newParagraph(p.text, p.style ?? (p.level ? undefined : inherited), p.level);
+          if (like) H.dress(created, like);
+          H.doc.AddElement(at, created);
+          at++;
+        }
+        results.push({ ok: true, op: step.op, inserted: step.paragraphs.length, from: first, to: at });
+        applied++;
+      } else if (step.op === 'delete_elements') {
+        if (typeof step.from !== 'number') H.fail('BAD_ARGUMENT', 'delete_elements requires numeric from');
+        const to = step.to ?? step.from + 1;
+        H.element(step.from);
+        H.element(to - 1);
+        H.removeElements(H.doc, step.from, to);
+        results.push({ ok: true, op: step.op, deleted: to - step.from });
+        applied++;
+      } else {
+        H.fail('BAD_ARGUMENT', `unknown batch op ${String((step as { op?: unknown }).op)}`);
+      }
+    } catch (error) {
+      if (!a.continueOnError) throw error;
+      const err = error as { code?: unknown; message?: unknown } | null;
+      results.push({
+        ok: false,
+        op: step.op,
+        code: typeof err?.code === 'string' ? err.code : 'ENGINE_ERROR',
+        message: typeof err?.message === 'string' ? err.message : String(error),
+      });
+      failed++;
+      // A failed insertion changes the element count expected by later operations; stop rather than shift indices.
+      if (step.op === 'insert_paragraphs') break;
+    }
+  }
+  return { applied, failed, results };
+};
+
 export const docTools: OfficeTool<any, any>[] = [
   {
     name: 'doc_get_info',
@@ -1304,6 +1393,31 @@ export const docTools: OfficeTool<any, any>[] = [
     body: (a: { enabled: boolean }, _Api, H: H) => {
       H.doc.SetTrackRevisions(a.enabled);
       return { enabled: H.doc.IsTrackRevisions() };
+    },
+  },
+  {
+    name: 'doc_batch',
+    category: 'doc',
+    effect: 'write',
+    summary: 'Apply multiple text replacements, paragraph insertions and element deletions in one layout pass.',
+    description:
+      'Execute an ordered list of replace_text, insert_paragraphs and delete_elements operations in a single command and layout pass.',
+    params: {
+      type: 'object',
+      properties: {
+        operations: {
+          type: 'array',
+          description: 'Ordered list of write operations to run in one layout pass.',
+          items: { type: 'object' },
+        },
+        continueOnError: bool('Record a failed step and continue instead of aborting the batch (default false).'),
+      },
+      required: ['operations'],
+      additionalProperties: false,
+    },
+    run: async (a: { operations: DocBatchOp[]; continueOnError?: boolean }) => {
+      if (!a.operations.length) return { applied: 0, failed: 0, results: [] };
+      return runBuilder(docBatchBody, a, true, docHelpers);
     },
   },
 ];

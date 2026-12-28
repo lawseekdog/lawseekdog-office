@@ -30,6 +30,8 @@ import {
   waitForDocumentContentReady,
 } from '../onlyoffice/open-state';
 import { asHostTheme, setHostTheme } from '../editor-theme';
+import { captureSavePoint, commitSavePoint } from '../onlyoffice/save-point';
+import { markDocumentSaved } from '../unsaved-guard';
 
 type Post = (type: string, payload: Record<string, unknown>, id?: string) => void;
 
@@ -178,6 +180,14 @@ export async function handleOfficeMessage(type: string, payload: Record<string, 
         }
         setHostTheme(theme);
         reply({ ok: true, theme });
+        return;
+      }
+      case 'office:mark-clean': {
+        // Moves the editor's save point to the current undo position without running an x2t export,
+        // so host-prepared changes count as the opened baseline and subsequent user edits still fire dirty=true.
+        const marked = commitSavePoint(captureSavePoint());
+        if (marked) markDocumentSaved();
+        reply({ ok: true, marked });
         return;
       }
       default:
