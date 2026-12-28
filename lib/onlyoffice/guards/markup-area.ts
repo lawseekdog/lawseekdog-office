@@ -76,7 +76,9 @@ export interface MarkupControl {
 
 export interface MarkupArea {
   /** Place the open card strictly right of the page and expand horizontal scroll on the right if needed. */
-  open(): Pick<CardLayout, 'left' | 'width' | 'viewWidth'> | null;
+  open():
+    | (Pick<CardLayout, 'left' | 'width' | 'viewWidth'> & { readonly pageLeft: number; readonly pageRight: number })
+    | null;
   /** Scroll horizontally just enough to bring an actively edited card (e.g. new comment textarea) into view. */
   reveal(): void;
   /** The card has closed: restore the natural document width and scroll state after a brief settle window. */
@@ -220,11 +222,14 @@ export function installMarkupArea(
       const seen = visiblePages();
       if (seen.length === 0) return null;
       const vw = view();
+      const pageLeft = Math.min(...seen.map((page) => page.drawingPage.left));
       const pageRight = Math.max(...seen.map((page) => page.drawingPage.right));
       return {
         left: Math.round(pageRight + GAP),
         width: CARD_WIDTH,
         viewWidth: Math.round(vw),
+        pageLeft: Math.round(pageLeft),
+        pageRight: Math.round(pageRight),
       };
     },
     reveal() {

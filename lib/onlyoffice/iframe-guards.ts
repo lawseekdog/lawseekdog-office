@@ -18,6 +18,7 @@ import { installBadImageUrlGuard } from './guards/bad-image-url';
 import { installX2tWorkerProxy } from './guards/x2t-worker';
 import { installAssistantFocusGuard } from './guards/assistant-focus';
 import { installCompactChrome } from './guards/compact-chrome';
+import { installHiddenReviewParaMarksGuard } from './guards/review-polish';
 import { installResizeObserverNoiseGuard } from './guards/resize-observer-noise';
 
 /**
@@ -68,6 +69,7 @@ export function prepareEditorIframe(): boolean {
       // Save tracking wraps the final converter, including the worker proxy.
       const saveSemanticsInstalled = installServerlessSaveSemantics(win);
       installAboutSourceNotice(doc);
+      installHiddenReviewParaMarksGuard(win);
       installCompactChrome(win);
       const wasmBinaryHandled = releaseWasmBinary(win);
 

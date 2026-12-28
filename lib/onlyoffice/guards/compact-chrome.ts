@@ -1,11 +1,3 @@
-import { isEmbedMode } from '../../embed-mode';
-import { getEditorContext } from '../../agent-plugin/editor-bridge';
-import { postAskAssistant, postSaveRequested } from '../../lawseekdog/host';
-import { runBuilder } from '../../lawseekdog/builder';
-import { COMPACT_ICONS } from '../compact-icons.generated';
-import { FONT_FACES } from '../font-faces.generated';
-import { installMarkupArea, type MarkupArea, type MarkupControl } from './markup-area';
-
 /**
  * Guard 19: the lawseekdog embed's own compact editor chrome (`ui=compact`): a one-row
  * minimal toolbar, a ribbon with tabs, or none (Cmd/Ctrl+F1); compact menus, status bar, outline tab and
@@ -22,6 +14,19 @@ import { installMarkupArea, type MarkupArea, type MarkupControl } from './markup
  * 0 2px 12px 2px rgba(68,73,77,.16), items 12px with 9/16/9/28 padding, hover rgba(51,77,102,.06); status bar 32,
  * white, top rule rgba(0,0,0,.08), text rgba(0,0,0,.64); outline tab rgb(233,235,237) with a right radius of 4.
  */
+import { isEmbedMode } from '../../embed-mode';
+import { getEditorContext } from '../../agent-plugin/editor-bridge';
+import { postAskAssistant, postSaveRequested } from '../../lawseekdog/host';
+import { runBuilder } from '../../lawseekdog/builder';
+import { COMPACT_ICONS } from '../compact-icons.generated';
+import { FONT_FACES } from '../font-faces.generated';
+import { installMarkupArea, type MarkupArea, type MarkupControl } from './markup-area';
+import {
+  connectorGeometry,
+  installHiddenReviewParaMarksGuard,
+  installReviewPopoverPolish,
+  type ReviewPopoverPolish,
+} from './review-polish';
 
 type App = 'DE' | 'SSE' | 'PE';
 type Mode = 'minimal' | 'ribbon' | 'hidden';
@@ -688,13 +693,15 @@ body.lsd-compact.lsd-compact-readonly #lsw-show { display: none; }
 
 /* The comment card: compact card look; stands strictly right of the A4 page in the scrollable markup area. */
 body.lsd-compact .asc-window.lsw-beside { width: var(--lsw-card) !important; }
-body.lsd-compact .asc-window.lsw-beside .user-comment-item { padding-left: 12px !important; padding-right: 12px !important; }
+body.lsd-compact .asc-window.lsw-beside #id-popover { border-radius: 6px !important; border: 1px solid ${LINE} !important; border-left: 2.5px solid var(--lsw-card-accent, ${LINE}) !important; box-shadow: 0 1px 6px rgba(15, 23, 42, 0.08) !important; }
+body.lsd-compact .asc-window.lsw-beside .user-comment-item { padding: 8px 12px !important; }
 body.lsd-compact .asc-window.lsw-beside .user-info { padding-right: 0 !important; }
 body.lsd-compact .asc-window.lsw-beside .user-info > .color { display: none !important; }
 body.lsd-compact .asc-window.lsw-beside .user-info .user-name { margin-right: 44px !important; }
 body.lsd-compact .asc-window.lsw-beside .btn.normal { min-width: 0 !important; width: 58px !important; margin: 0 !important; }
 body.lsd-compact .asc-window.lsw-beside .btn.normal + .btn.normal { margin-left: 6px !important; }
 body.lsd-compact .asc-window.lsw-offscreen { pointer-events: none !important; }
+#lsw-markup-connector { position: absolute; pointer-events: none; z-index: 9; overflow: hidden; display: none; }
 body.lsd-compact #id-popover { border-radius: 8px !important; border: 1px solid ${LINE} !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; background: var(--lsw-surface) !important; font-family: ${FONT_STACK} !important; }
 body.lsd-compact #id-popover .arrow { display: none !important; }
 body.lsd-compact #id-popover textarea { border: 1px solid ${LINE} !important; border-radius: 4px !important; font: 12px/18px ${FONT_STACK} !important; color: ${INK} !important; padding: 6px 8px !important; box-shadow: none !important; }
@@ -772,6 +779,7 @@ ${SIDE_CSS}`;
 };
 /** The vendor's side strips never take room in compact mode; the panels stay mounted off screen. */
 const SIDE_CSS = `
+.layout-resizer.before:has(+ [data-layout-name="rightMenu"]) { display: none !important; pointer-events: none !important; }
 [data-layout-name="rightMenu"] { width: 0 !important; min-width: 0 !important; overflow: visible !important; border: 0 !important; }
 #right-menu { position: fixed !important; left: -40000px !important; top: 0 !important; }
 body.lsd-compact.lsd-compact-side-open #right-menu { left: auto !important; right: 12px !important; width: 300px !important; top: var(--lsw-side-top, 64px) !important; bottom: 44px !important; height: auto !important; z-index: 2147482000; background: var(--lsw-surface); border: 1px solid ${LINE}; border-radius: 8px; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16); overflow: hidden; }
@@ -3595,7 +3603,57 @@ export function installCompactChrome(win: Window): boolean {
   // horizontal scrolling brings it into view while clipping cleanly to the viewer bounds. Sheets and slides keep the
   // card inside the viewport so its buttons are not cut off.
   let markup: MarkupArea | undefined;
+  let reviewPolish: ReviewPopoverPolish | undefined;
   let placeOpenCard = () => {};
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const ensureConnector = (): { svg: SVGSVGElement; path: SVGPathElement; dot: SVGCircleElement } | null => {
+    const viewer = doc.getElementById('id_viewer');
+    const host = viewer?.parentElement;
+    if (!viewer || !host) return null;
+    let svg = doc.getElementById('lsw-markup-connector') as SVGSVGElement | null;
+    if (!svg) {
+      svg = doc.createElementNS(SVG_NS, 'svg');
+      svg.id = 'lsw-markup-connector';
+      svg.setAttribute('aria-hidden', 'true');
+      const path = doc.createElementNS(SVG_NS, 'path');
+      path.setAttribute('data-lsw-connector', 'line');
+      path.setAttribute('fill', 'none');
+      path.setAttribute('stroke-width', '1.25');
+      path.setAttribute('stroke-dasharray', '3 2');
+      path.setAttribute('stroke-linecap', 'round');
+      const dot = doc.createElementNS(SVG_NS, 'circle');
+      dot.setAttribute('data-lsw-connector', 'dot');
+      dot.setAttribute('r', '2.5');
+      svg.appendChild(path);
+      svg.appendChild(dot);
+      // `#id_viewer` is a <canvas> element: children inside <canvas> are fallback content and never render.
+      // Mount the SVG as a sibling on its container so it paints above the canvas and below `.asc-window`.
+      host.appendChild(svg);
+    }
+    const hostRect = host.getBoundingClientRect();
+    const viewerRect = viewer.getBoundingClientRect();
+    svg.style.left = `${Math.round(viewerRect.left - hostRect.left)}px`;
+    svg.style.top = `${Math.round(viewerRect.top - hostRect.top)}px`;
+    svg.style.width = `${Math.round(viewerRect.width)}px`;
+    svg.style.height = `${Math.round(viewerRect.height)}px`;
+    const path = svg.querySelector<SVGPathElement>('[data-lsw-connector="line"]');
+    const dot = svg.querySelector<SVGCircleElement>('[data-lsw-connector="dot"]');
+    return path && dot ? { svg, path, dot } : null;
+  };
+  const hideConnector = () => {
+    const svg = doc.getElementById('lsw-markup-connector') as SVGSVGElement | null;
+    if (svg) svg.style.display = 'none';
+  };
+  const cardAccentColor = (card: HTMLElement): string => {
+    const dots = card.querySelectorAll<HTMLElement>('.user-info > .color');
+    for (const dot of dots) {
+      const item = dot.closest<HTMLElement>('.user-comment-item');
+      if (item && win.getComputedStyle(item).display === 'none') continue;
+      const color = dot.style.backgroundColor || dot.style.borderColor;
+      if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') return color;
+    }
+    return '#8c95a3';
+  };
   const watchCommentCard = (commentCard: HTMLElement) => {
     const frame = commentCard.closest<HTMLElement>('.asc-window');
     let lastClipPath = '';
@@ -3609,17 +3667,23 @@ export function installCompactChrome(win: Window): boolean {
             frame.style.removeProperty('clip-path');
           }
         }
+        hideConnector();
         return markup?.close();
       }
       const place = markup?.open() ?? null;
       if (app === 'DE' && frame) {
         frame.classList.toggle('lsw-beside', place !== null);
         if (place) {
+          const viewerEl = doc.getElementById('id_viewer');
           const from = (node: Element | null | undefined) => node?.getBoundingClientRect().left ?? 0;
-          const left = `${Math.round(place.left + from(doc.getElementById('id_viewer')) - from(frame.offsetParent))}px`;
+          const left = `${Math.round(place.left + from(viewerEl) - from(frame.offsetParent))}px`;
           if (frame.style.left !== left) frame.style.left = left;
           const width = `${place.width}px`;
           if (frame.style.getPropertyValue('--lsw-card') !== width) frame.style.setProperty('--lsw-card', width);
+          const accent = cardAccentColor(commentCard);
+          if (frame.style.getPropertyValue('--lsw-card-accent') !== accent) {
+            frame.style.setProperty('--lsw-card-accent', accent);
+          }
           const clipLeft = Math.max(0, Math.ceil(-place.left));
           const clipRight = Math.max(0, Math.ceil(place.left + place.width - place.viewWidth));
           const offscreen = place.left >= place.viewWidth || place.left + place.width <= 0;
@@ -3634,6 +3698,61 @@ export function installCompactChrome(win: Window): boolean {
             if (clipPath) frame.style.clipPath = clipPath;
             else frame.style.removeProperty('clip-path');
           }
+          const livePoint = reviewPolish?.liveAnchor() ?? null;
+          const fallbackAnchor = reviewPolish?.anchor() ?? null;
+          const sdkEl = doc.getElementById('editor_sdk');
+          const conn = !offscreen && livePoint && viewerEl && sdkEl ? ensureConnector() : null;
+          if (conn && livePoint && viewerEl && sdkEl) {
+            const viewerRect = viewerEl.getBoundingClientRect();
+            const sdkRect = sdkEl.getBoundingClientRect();
+            const cardRect = frame.getBoundingClientRect();
+            let anchorX: number;
+            let anchorY: number;
+            if (livePoint.live) {
+              anchorX = livePoint.x + (sdkRect.left - viewerRect.left);
+              anchorY = livePoint.y + (sdkRect.top - viewerRect.top);
+            } else {
+              const scrollY = reviewPolish?.currentScrollY() ?? null;
+              anchorX =
+                livePoint.x +
+                (fallbackAnchor && fallbackAnchor.pageLeftAtSet !== null
+                  ? place.pageLeft - fallbackAnchor.pageLeftAtSet
+                  : 0) +
+                (sdkRect.left - viewerRect.left);
+              anchorY =
+                livePoint.y -
+                (fallbackAnchor && fallbackAnchor.scrollYAtSet !== null && scrollY !== null
+                  ? scrollY - fallbackAnchor.scrollYAtSet
+                  : 0) +
+                (sdkRect.top - viewerRect.top);
+            }
+            const geom = connectorGeometry({
+              anchorX,
+              anchorY,
+              pageRight: place.pageRight,
+              cardLeft: place.left,
+              cardTop: cardRect.top - viewerRect.top,
+              cardBottom: cardRect.bottom - viewerRect.top,
+              viewWidth: viewerRect.width,
+              viewHeight: viewerRect.height,
+            });
+            if (geom.visible) {
+              conn.path.setAttribute('d', geom.path);
+              conn.path.setAttribute('stroke', accent);
+              conn.path.setAttribute('stroke-opacity', '0.62');
+              conn.dot.setAttribute('cx', String(geom.startX));
+              conn.dot.setAttribute('cy', String(geom.startY));
+              conn.dot.setAttribute('fill', accent);
+              conn.dot.setAttribute('fill-opacity', '0.78');
+              conn.svg.style.display = 'block';
+            } else {
+              conn.svg.style.display = 'none';
+            }
+          } else {
+            hideConnector();
+          }
+        } else {
+          hideConnector();
         }
       }
       for (const id of ['lsw-bubble', 'lsw-comment', 'lsw-handle']) {
@@ -3728,8 +3847,10 @@ export function installCompactChrome(win: Window): boolean {
   };
 
   if (app === 'DE') {
+    installHiddenReviewParaMarksGuard(win);
     const view = (api() as { WordControl?: MarkupControl } | undefined)?.WordControl;
     markup = installMarkupArea(win, view, () => placeOpenCard());
+    reviewPolish = installReviewPopoverPolish(win, () => placeOpenCard());
   }
 
   // ---- zoom: Cmd/Ctrl with + - 0, Cmd/Ctrl + wheel (a trackpad pinch), and the desktop app's View menu ----------
