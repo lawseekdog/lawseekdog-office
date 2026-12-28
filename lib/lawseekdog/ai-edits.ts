@@ -52,9 +52,10 @@ interface RevisionChange {
   GetDateTime(): number;
   GetValue(): unknown;
   /** The paragraph (or table) the change is in, and where in it: what the editor orders changes by. */
-  GetElement(): { GetId(): string; GetDocumentPositionFromObject(): { Position: number }[] } | null;
+  GetElement(): { GetId(): string; GetDocumentPositionFromObject(): { Class?: unknown; Position: number }[] } | null;
   GetUserId(): string;
-  get_StartPos(): { Compare(other: unknown): number };
+  GetUserName(): string;
+  get_StartPos(): { Compare(other: unknown): number } | number | null;
 }
 
 interface AiEdit extends AiEditView {
@@ -64,7 +65,22 @@ interface AiEdit extends AiEditView {
   historyAfter?: number;
 }
 
+interface BodyBlock {
+  IsParagraph(): boolean;
+  IsEmpty(): boolean;
+  GetReviewType(): number;
+  GetReviewInfo(): { GetUserName(): string };
+}
+
+/** AscDFH.historydescription_Document_RejectRevisionChange */
+const REJECT_REVISION = 298;
+
 interface LogicDocument {
+  Content: BodyBlock[];
+  StartAction(description: number): void;
+  FinalizeAction(): void;
+  Internal_Content_Remove(at: number, count: number): void;
+  Recalculate(): void;
   TrackRevisionsManager: {
     Get_AllChanges(): Record<string, RevisionChange[]>;
     SetCurrentChange(change: RevisionChange): void;
@@ -101,10 +117,15 @@ interface HistoryLike {
 
 const edits: AiEdit[] = [];
 let sequence = 0;
+// An imported revision may share author, date and text with any number of others.
+// Never locate it by those fields or by a row number. Rebuilt objects expire.
+let revisionIds = new WeakMap<RevisionChange, string>();
+let revisionSequence = 0;
 
 /** Forget all edits (a different document was opened). */
 export function resetAiEdits(): void {
   edits.length = 0;
+  revisionIds = new WeakMap();
 }
 
 function logicDocument(): LogicDocument | null {
@@ -338,7 +359,121 @@ function compareChanges(a: RevisionChange, b: RevisionChange): number {
     if (pa[i].Position !== pb[i].Position) return pa[i].Position - pb[i].Position;
   }
   if (pa.length !== pb.length) return pa.length - pb.length;
-  return a.get_StartPos().Compare(b.get_StartPos());
+  const start = a.get_StartPos();
+  const other = b.get_StartPos();
+  if (typeof start === 'number' && typeof other === 'number') return start - other;
+  if (start && other && typeof start === 'object' && typeof other === 'object') return start.Compare(other);
+  return 0;
+}
+
+function wordDocument(): LogicDocument {
+  const doc = logicDocument();
+  if (!doc?.TrackRevisionsManager) throw new AiEditError('open a Word document first', 'NOT_WORD');
+  return doc;
+}
+
+/** List Word's outstanding tracked changes, including those already present on import. */
+export function listRevisions(offset: unknown = 0, limit: unknown = 100) {
+  if (
+    typeof offset !== 'number' ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    typeof limit !== 'number' ||
+    !Number.isSafeInteger(limit) ||
+    limit < 1 ||
+    limit > 200
+  )
+    throw new AiEditError('expected offset >= 0 and limit from 1 to 200', 'BAD_ARGUMENT');
+  const open = allChanges(wordDocument())
+    .filter((change) => change.IsValid())
+    .sort(compareChanges);
+  const changes = open.slice(offset, offset + limit).map((change) => {
+    let id = revisionIds.get(change);
+    if (!id) {
+      id = `r${++revisionSequence}`;
+      revisionIds.set(change, id);
+    }
+    const time = Number(change.GetDateTime());
+    return {
+      id,
+      ...describeChange(change),
+      author: change.GetUserName()?.trim().slice(0, 128) ?? '',
+      timestamp: Number.isSafeInteger(time) && time > 0 && time <= 8.64e15 ? time : null,
+    };
+  });
+  return { total: open.length, changes };
+}
+
+/** Navigate without recording, accepting or rejecting anything. Recheck the live collection even for a valid element. */
+export function showRevision(id: unknown): void {
+  if (typeof id !== 'string' || !id || id.length > 32) throw new AiEditError('revision id is required', 'BAD_ARGUMENT');
+  const doc = wordDocument();
+  const change = allChanges(doc).find((item) => revisionIds.get(item) === id);
+  if (!change?.IsValid()) throw new AiEditError('revision is no longer available', 'NO_SUCH_REVISION');
+  selectRevision(doc, change);
+}
+
+/**
+ * Take back the open revisions in the body elements `from`..`to` (exclusive), however they came into the document: a review
+ * reopened from its saved file has no edit ids any more. Only the named authors' revisions go; the counterparty's stay.
+ */
+export function rejectRevisions(from: unknown, to: unknown, authors: unknown): { rejected: number } {
+  if (
+    typeof from !== 'number' ||
+    typeof to !== 'number' ||
+    !Number.isSafeInteger(from) ||
+    !Number.isSafeInteger(to) ||
+    from < 0 ||
+    to <= from ||
+    !Array.isArray(authors) ||
+    !authors.length ||
+    !authors.every((name) => typeof name === 'string')
+  )
+    throw new AiEditError('expected from < to and at least one author', 'BAD_ARGUMENT');
+  const doc = wordDocument();
+  const { ParaAdd } = (requireEditorContext().Asc as unknown as { c_oAscRevisionsChangeType: Record<string, number> })
+    .c_oAscRevisionsChangeType;
+  const inRange = () =>
+    allChanges(doc)
+      .filter((change) => {
+        if (!change.IsValid() || change.GetType() === ParaAdd || !authors.includes(change.GetUserName())) return false;
+        const root = change.GetElement()?.GetDocumentPositionFromObject()[0];
+        return root !== undefined && root.Class === doc && root.Position >= from && root.Position < to;
+      })
+      .sort(compareChanges);
+  let rejected = 0;
+  // Text first, last in the document first and read afresh each time, for the reasons given at `settle`.
+  for (let guard = 0; guard < 2000; guard++) {
+    const next = inRange().pop();
+    if (!next) break;
+    doc.RejectRevisionChange(next);
+    rejected++;
+  }
+  // An inserted paragraph is empty now and goes as a whole. Rejecting its mark would join it to the next paragraph and lose
+  // that one's mark, so the next suggestion could no longer be taken back.
+  for (let at = Math.min(to, doc.Content.length) - 1; at >= from && doc.Content.length > 1; at--) {
+    const paragraph = doc.Content[at];
+    if (!paragraph.IsParagraph() || paragraph.GetReviewType() !== 2 || !paragraph.IsEmpty()) continue;
+    if (!authors.includes(paragraph.GetReviewInfo().GetUserName())) continue;
+    doc.StartAction(REJECT_REVISION);
+    doc.Internal_Content_Remove(at, 1);
+    doc.Recalculate();
+    doc.UpdateInterface(true);
+    doc.FinalizeAction();
+    rejected++;
+  }
+  return { rejected };
+}
+
+function selectRevision(doc: LogicDocument, change: RevisionChange): void {
+  // The same steps as CDocument.GetNextRevisionChange, with our change instead of the one after the current.
+  doc.ContinueTrackRevisions();
+  doc.TrackRevisionsManager.SetCurrentChange(change);
+  doc.RemoveSelection();
+  doc.private_SelectRevisionChange(change);
+  doc.UpdateSelection(false);
+  doc.UpdateInterface(true);
+  doc.HideCurrentComment();
 }
 
 /**
@@ -356,14 +491,6 @@ export function showAiEdit(id?: string): { edit: string } {
   if (!doc || !open.length) {
     throw new AiEditError(`edit ${target.id} has no open revisions to show`, 'NOT_TRACKED');
   }
-  const first = [...open].sort(compareChanges)[0];
-  // The same steps as CDocument.GetNextRevisionChange, with our change instead of the one after the current.
-  doc.ContinueTrackRevisions();
-  doc.TrackRevisionsManager.SetCurrentChange(first);
-  doc.RemoveSelection();
-  doc.private_SelectRevisionChange(first);
-  doc.UpdateSelection(false);
-  doc.UpdateInterface(true);
-  doc.HideCurrentComment();
+  selectRevision(doc, [...open].sort(compareChanges)[0]);
   return { edit: target.id };
 }

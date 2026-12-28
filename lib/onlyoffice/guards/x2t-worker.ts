@@ -44,7 +44,8 @@ import { waitForFontSystem, type FontSystemWindow } from '../font-system';
 /** How long an idle worker is kept before its heap is handed back. */
 const IDLE_TERMINATE_MS = 30_000;
 
-const WORKER_URL = '/sdkjs/common/wasm/x2t/x2t.worker.js';
+/** Relative to the editor frame (`web-apps/apps/<editor>/main/index.html`), so an engine served under a sub-path finds it too. */
+const WORKER_PATH = '../../../../sdkjs/common/wasm/x2t/x2t.worker.js';
 
 /** Style suffixes the vendor's own fetchFonts uses, keyed by the info field. */
 const FONT_STYLE_SUFFIX: Record<string, string> = {
@@ -93,7 +94,7 @@ class WorkerChannel {
     if (!WorkerCtor) throw new Error('X2T worker unavailable: this engine has no Worker');
     // Constructed through the frame's own Worker so the realm dies with the
     // frame even if nothing terminates it first.
-    const worker = new WorkerCtor(WORKER_URL);
+    const worker = new WorkerCtor(new URL(WORKER_PATH, this.win.location.href));
     worker.onmessage = (event: MessageEvent) => {
       const data = (event.data ?? {}) as { id?: number; ok?: boolean; result?: unknown; error?: string };
       if (data.id === undefined) return; // the worker's initial ready ping

@@ -4,6 +4,7 @@ import { postAskAssistant, postSaveRequested } from '../../lawseekdog/host';
 import { runBuilder } from '../../lawseekdog/builder';
 import { COMPACT_ICONS } from '../compact-icons.generated';
 import { FONT_FACES } from '../font-faces.generated';
+import { installMarkupArea, type MarkupArea, type MarkupControl } from './markup-area';
 
 /**
  * Guard 19: the lawseekdog embed's own compact editor chrome (`ui=compact`): a one-row
@@ -460,6 +461,47 @@ export function canvasLook(win: Window): { background: string; scroll: Record<st
     },
   };
 }
+/** The vendor's document view, as far as fitting a page into it goes. Widths are millimetres for the page, pixels for the view. */
+export type FitControl = {
+  calculate_zoom_FitToWidth?: () => number;
+  zoom_FitToWidth?: () => unknown;
+  m_nZoomType?: number;
+  m_dScrollX_max?: number;
+  m_oScrollHorApi?: { scrollToX: (x: number) => void };
+};
+/** A page is not shrunk below the first; one that would have to shrink below the second is shown whole, as a picture of itself. */
+const READABLE_ZOOM = 85;
+const OVERVIEW_ZOOM = 55;
+
+/**
+ * In a narrow frame fit-to-width made the text too small to read. The page now stops shrinking while its text still fits:
+ * its margins run past both sides of the frame and the page slides sideways, starting with the text in the middle.
+ */
+export function keepTextReadable(win: Window, control: FitControl | undefined): void {
+  const fit = control?.calculate_zoom_FitToWidth;
+  if (control === undefined || typeof fit !== 'function') return;
+  control.calculate_zoom_FitToWidth = function (this: FitControl) {
+    const zoom = fit.call(this);
+    return zoom >= OVERVIEW_ZOOM && zoom < READABLE_ZOOM ? READABLE_ZOOM : zoom;
+  };
+  const centre = () => {
+    if (control.m_nZoomType === 1 && (control.m_dScrollX_max ?? 0) > 0)
+      control.m_oScrollHorApi?.scrollToX(Math.round(control.m_dScrollX_max! / 2));
+  };
+  let later: ReturnType<typeof setTimeout> | undefined;
+  const settle = () => {
+    clearTimeout(later);
+    later = setTimeout(centre, 120);
+  };
+  try {
+    if (control.m_nZoomType === 1) control.zoom_FitToWidth?.();
+  } catch {
+    /* zoom is cosmetic */
+  }
+  settle();
+  win.addEventListener('resize', settle);
+}
+
 const PALETTE_CSS = `
 body { --lsw-fg: 0, 0, 0; --lsw-ink: rgba(0, 0, 0, 0.88); --lsw-rule: rgba(0, 0, 0, 0.08); --lsw-line: rgba(0, 0, 0, 0.12); --lsw-bg: rgb(243, 245, 247); --lsw-surface: #fff; --lsw-subtle: rgb(247, 248, 250); --lsw-tab: rgb(233, 235, 237); --lsw-hover: rgba(51, 77, 102, 0.06); --lsw-icon: rgb(70, 77, 90); --lsw-icon-filter: none; }
 body.theme-type-dark { --lsw-fg: 255, 255, 255; --lsw-ink: rgba(255, 255, 255, 0.88); --lsw-rule: rgba(255, 255, 255, 0.1); --lsw-line: rgba(255, 255, 255, 0.14); --lsw-bg: #1c1d20; --lsw-surface: #2a2b2f; --lsw-subtle: #26272b; --lsw-tab: #2c2d31; --lsw-hover: rgba(255, 255, 255, 0.08); --lsw-icon: rgb(200, 204, 210); --lsw-icon-filter: invert(1) hue-rotate(180deg); }
@@ -685,7 +727,15 @@ body.lsd-compact.lsd-compact-readonly #lsw-show { display: none; }
 .lsw-native .spinner, .lsw-native .spinner input { height: 24px !important; }
 .lsw-native .checkbox-indeterminate { display: inline-flex; align-items: center; gap: 4px; margin: 0 4px 0 0; font-size: 12px; }
 
-/* The comment card: compact card look; kept inside the frame (see keepCommentCardInside). */
+/* The comment card: compact card look; beside the text, or kept inside the frame (see placeCard). */
+body.lsd-compact .asc-window.lsw-beside { width: var(--lsw-card) !important; }
+body.lsd-compact .asc-window.lsw-beside .user-comment-item { padding-left: 12px !important; padding-right: 12px !important; }
+body.lsd-compact .asc-window.lsw-beside .user-info { padding-right: 0 !important; }
+body.lsd-compact .asc-window.lsw-beside .user-info > .color { display: none !important; }
+body.lsd-compact .asc-window.lsw-beside .user-info .user-name { margin-right: 44px !important; }
+body.lsd-compact .asc-window.lsw-beside .btn.normal { min-width: 0 !important; width: 58px !important; margin: 0 !important; }
+body.lsd-compact .asc-window.lsw-beside .btn.normal + .btn.normal { margin-left: 6px !important; }
+body.lsd-compact .asc-window.lsw-no-room { visibility: hidden !important; pointer-events: none !important; }
 body.lsd-compact #id-popover { border-radius: 8px !important; border: 1px solid ${LINE} !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; background: var(--lsw-surface) !important; font-family: ${FONT_STACK} !important; }
 body.lsd-compact #id-popover .arrow { display: none !important; }
 body.lsd-compact #id-popover textarea { border: 1px solid ${LINE} !important; border-radius: 4px !important; font: 12px/18px ${FONT_STACK} !important; color: ${INK} !important; padding: 6px 8px !important; box-shadow: none !important; }
@@ -775,6 +825,8 @@ body.lsd-compact.lsd-compact-side-open #right-menu { left: auto !important; righ
 export function watchCompactChromeEarly(): void {
   if (!wantsCompactChrome()) return;
   const mode = storedMode(window.localStorage);
+  // The vendor's yellow balloons about change tracking cover the text and say what the page already shows.
+  for (const tip of ['de-track-changes-tip', 'de-new-changes']) window.localStorage.setItem(tip, '1');
   const until = Date.now() + 30_000;
   const tick = () => {
     for (const frame of document.querySelectorAll('iframe')) {
@@ -2916,7 +2968,14 @@ export function installCompactChrome(win: Window): boolean {
       if (handle.hasAttribute('data-open')) return;
       // The comment card stands where the handle and the margin button would: they wait until it closes.
       const card = doc.getElementById('id-popover');
-      if (card && card.getBoundingClientRect().width > 0 && win.getComputedStyle(card).display !== 'none')
+      const look = card && win.getComputedStyle(card);
+      if (
+        card &&
+        look &&
+        card.getBoundingClientRect().width > 0 &&
+        look.display !== 'none' &&
+        look.visibility !== 'hidden'
+      )
         return hideHandle();
       try {
         const { ld } = word();
@@ -3571,28 +3630,51 @@ export function installCompactChrome(win: Window): boolean {
     if (b) contextObserver.observe(b, { attributes: true, attributeFilter: ['class', 'disabled', 'style'] });
   }
 
-  // ---- the comment card -------------------------------------------------------------------------------------------
-  // The vendor places it beside the page's right edge, which in a narrow frame (Xiaojian's Sidebar) is past the frame's
-  // own: its buttons were cut off. It is brought back inside, and the selection bar steps aside while it is open.
-  // The card is created with the first comment: watch for it, then watch it.
+  // ---- the card of a comment or a tracked change ------------------------------------------------------------------
+  // The vendor places it at the page's right edge, or, short of room there, back over the text. It stands right of the text
+  // instead, in the width that is free there (see markup-area). Without such a place -- a narrow frame, a sheet, a slide --
+  // a comment is brought back inside the frame, whose edge cut its buttons off, and a change opens no card. The selection
+  // bar steps aside while one is open. The card is created with the first comment or change: watch for it, then watch it.
+  let markup: MarkupArea | undefined;
+  let placeOpenCard = () => {};
   const watchCommentCard = (commentCard: HTMLElement) => {
-    const keepCommentCardInside = () => {
+    const frame = commentCard.closest<HTMLElement>('.asc-window');
+    const placeCard = () => {
       const r = commentCard.getBoundingClientRect();
-      if (r.width === 0 || win.getComputedStyle(commentCard).display === 'none') return;
+      if (r.width === 0 || win.getComputedStyle(commentCard).display === 'none') return markup?.close();
+      const place = markup?.open() ?? null;
+      if (app === 'DE' && frame) {
+        const onlyChange = !doc.getElementById('id-comments-popover')?.offsetHeight;
+        frame.classList.toggle('lsw-beside', place !== null);
+        // It appears once the page has made way.
+        frame.classList.toggle('lsw-no-room', place === null ? onlyChange : !place.ready);
+        if (place) {
+          const from = (node: Element | null | undefined) => node?.getBoundingClientRect().left ?? 0;
+          const left = `${Math.round(place.left + from(doc.getElementById('id_viewer')) - from(frame.offsetParent))}px`;
+          if (frame.style.left !== left) frame.style.left = left;
+          const width = `${place.width}px`;
+          if (frame.style.getPropertyValue('--lsw-card') !== width) frame.style.setProperty('--lsw-card', width);
+        } else if (onlyChange) return;
+      }
       for (const id of ['lsw-bubble', 'lsw-comment', 'lsw-handle']) {
         const node = doc.getElementById(id);
         if (node) node.style.display = 'none';
       }
+      if (place) return void commentCard.style.removeProperty('left');
       const vw = doc.documentElement.clientWidth;
       if (r.right > vw - 8) commentCard.style.setProperty('left', `${Math.max(8, vw - r.width - 8)}px`, 'important');
     };
-    new Observer(() => win.requestAnimationFrame(keepCommentCardInside)).observe(commentCard, {
+    placeOpenCard = placeCard;
+    // At once, before the frame is drawn: the vendor's own place is never seen.
+    const observer = new Observer(placeCard);
+    observer.observe(commentCard, {
       subtree: true,
       childList: true,
       attributes: true,
       attributeFilter: ['style', 'class'],
     });
-    keepCommentCardInside();
+    if (frame) observer.observe(frame, { attributes: true, attributeFilter: ['style'] });
+    placeCard();
   };
   const existingCard = doc.getElementById('id-popover');
   if (existingCard) watchCommentCard(existingCard);
@@ -3632,6 +3714,7 @@ export function installCompactChrome(win: Window): boolean {
             WordControl?: {
               m_oScrollVerApi?: Scroll;
               m_oScrollHorApi?: Scroll;
+              m_oEditor?: { HtmlElement?: { fullRepaint?: boolean } };
               OnResize?: (b: boolean) => void;
               OnRePaintAttack?: () => void;
             };
@@ -3648,11 +3731,20 @@ export function installCompactChrome(win: Window): boolean {
         Object.assign(scroll.settings, SCROLL_LOOK());
       }
       a?.WordControl?.OnResize?.(true);
+      // The ground around the page is painted once and kept: without this the vendor's grey stays under our toolbar's.
+      const canvas = a?.WordControl?.m_oEditor?.HtmlElement;
+      if (canvas) canvas.fullRepaint = true;
       a?.WordControl?.OnRePaintAttack?.();
     } catch {
       /* canvas styling is cosmetic */
     }
   };
+
+  if (app === 'DE') {
+    const view = (api() as { WordControl?: FitControl & MarkupControl } | undefined)?.WordControl;
+    keepTextReadable(win, view);
+    markup = installMarkupArea(win, view, () => placeOpenCard());
+  }
 
   // Opened wide, the vendor's fit-to-width zoom blows the page up; compact mode shows it at 100%.
   if (app === 'DE')

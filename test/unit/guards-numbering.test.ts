@@ -20,7 +20,7 @@ const GUARDS = resolve(__dirname, '../../lib/onlyoffice/guards');
 
 /** The leading `N.` or `Guard N` of a file's own doc comment. */
 function numberOf(source: string): number | null {
-  const match = /^ \* (?:Guard )?(\d+)[.:]?\s/m.exec(source.slice(0, 400));
+  const match = /^ \* (?:Guard )?(\d+)[.:]?\s/m.exec(source.slice(0, 600));
   return match ? Number(match[1]) : null;
 }
 

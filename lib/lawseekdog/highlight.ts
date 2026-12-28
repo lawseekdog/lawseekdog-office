@@ -6,7 +6,8 @@
  * the open, the frame settling into its pane -- and a frame nobody types in does not draw it back, so the passage showed
  * about half the time; and it goes away at the lawyer's first click. The search highlight is part of how the pages are
  * drawn: it survives every relayout, works in a readonly document, and stays until the host clears it or another search
- * replaces it. The search also selects the first match; going to it is ours (`reveal`), see there.
+ * replaces it. The search also selects the first match; the lawyer's own is put back (`keepingSelection`) and going to
+ * the match is ours (`reveal`), see there.
  *
  * Runs in the host page, not in a tool body: the plugin sandbox a tool runs in cannot reach the editor's search.
  */
@@ -19,7 +20,13 @@ type Paragraph = {
   SearchResults?: Record<string, { StartPos: unknown } | undefined>;
 };
 type WordControl = {
-  m_oLogicDocument?: { SearchEngine?: { CurId: number; Elements?: Record<string, Paragraph | undefined> } };
+  m_oLogicDocument?: {
+    SearchEngine?: { CurId: number; Elements?: Record<string, Paragraph | undefined> };
+    GetSelectionState?: () => unknown;
+    SetSelectionState?: (state: unknown) => void;
+    UpdateSelection?: () => void;
+    UpdateInterface?: () => void;
+  };
   m_oDrawingDocument?: { m_lCountCalculatePages: number };
   m_oEditor?: { HtmlElement: { height: number } };
   m_oScrollVerApi?: { scrollToY: (y: number, silent: boolean) => void };
@@ -29,8 +36,17 @@ type WordControl = {
   GetVerticalScrollTo?: (y: number, page: number) => number;
   OnScroll?: () => void;
 };
+/** The part of the page painter the mark uses: a fill colour, a rectangle in millimetres, fill. */
+type PageGraphics = {
+  drawSearchResult?: (x: number, y: number, w: number, h: number) => void;
+  b_color1?: (r: number, g: number, b: number, a: number) => void;
+};
 type SearchFrame = Window & {
-  AscCommon?: { CSearchSettings?: new () => SearchSettings; AscBrowser?: { retinaPixelRatio: number } };
+  AscCommon?: {
+    CSearchSettings?: new () => SearchSettings;
+    AscBrowser?: { retinaPixelRatio: number };
+    CGraphics?: { prototype: PageGraphics };
+  };
   Asc?: {
     editor?: {
       asc_findText?: (settings: SearchSettings, next: boolean) => number;
@@ -98,6 +114,45 @@ function revealSoon(win: SearchFrame, tries: number): void {
   revealing = setTimeout(() => revealSoon(win, tries - 1), REVEAL_EVERY_MS);
 }
 
+/** The colour of a marked passage, the pages' own `--color-mark`; the editor's stock one is a loud yellow. */
+const MARK = [219, 234, 254] as const;
+const painted = new WeakSet<PageGraphics>();
+
+/** Paints matches in our mark colour: the editor names its colour inside the drawing itself, so it is swapped there. */
+export function paintMarks(win: SearchFrame): void {
+  const graphics = win.AscCommon?.CGraphics?.prototype;
+  const draw = graphics?.drawSearchResult;
+  if (graphics === undefined || draw === undefined || typeof graphics.b_color1 !== 'function' || painted.has(graphics))
+    return;
+  painted.add(graphics);
+  graphics.drawSearchResult = function (this: PageGraphics, x, y, w, h) {
+    this.b_color1 = (_r, _g, _b, a) => graphics.b_color1!.call(this, ...MARK, a);
+    try {
+      draw.call(this, x, y, w, h);
+    } finally {
+      delete this.b_color1;
+    }
+  };
+}
+
+/**
+ * Runs a search and puts the caret, or what the lawyer had selected, back where it was: the mark is then the one thing drawn
+ * over the passage. The selection the search makes covers the whole line, spacing below included, so over the mark it reads
+ * as a second, lopsided one; in an editable document it also opens the formatting bar, and a caret left in a tracked change
+ * opens that change's balloon over the text.
+ */
+function keepingSelection<T>(win: SearchFrame, search: () => T): T {
+  const document = win.Asc?.editor?.WordControl?.m_oLogicDocument;
+  const before = document?.GetSelectionState?.();
+  const result = search();
+  if (before !== undefined && document?.SetSelectionState) {
+    document.SetSelectionState(before);
+    document.UpdateSelection?.();
+    document.UpdateInterface?.();
+  }
+  return result;
+}
+
 function searchFrame(): SearchFrame | null {
   for (let i = 0; i < window.frames.length; i++) {
     try {
@@ -130,16 +185,27 @@ export async function highlightTextWhenReady(text: string): Promise<number> {
   return highlightText(text);
 }
 
+/**
+ * The text as the editor's search reads a document: every kind of space is one plain space there (an article number and its
+ * title are often set apart by a wide one, and were not found), and a caret starts a search code of its own.
+ */
+export const searchable = (text: string) =>
+  text
+    .trim()
+    .replace(/[\u2002\u2003\u2005\u3000]/gu, ' ')
+    .replaceAll('^', '^^');
+
 /** Highlights every occurrence of `text` and goes to the first; the number found (0 when none, or no document). */
 export function highlightText(text: string): number {
   const win = searchFrame();
-  const trimmed = text.trim();
-  if (win === null || trimmed === '') return 0;
+  const wanted = searchable(text);
+  if (win === null || wanted === '') return 0;
   const api = win.Asc!.editor!;
+  paintMarks(win);
   const settings = new win.AscCommon!.CSearchSettings!();
-  settings.put_Text(trimmed);
+  settings.put_Text(wanted);
   settings.put_MatchCase(false);
-  const found = api.asc_findText!(settings, true);
+  const found = keepingSelection(win, () => api.asc_findText!(settings, true));
   const count = typeof found === 'number' ? found : 0;
   stopRevealing();
   if (count > 0) {

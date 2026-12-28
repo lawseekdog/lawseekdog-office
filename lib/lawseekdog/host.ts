@@ -10,16 +10,25 @@
 import {
   acceptAiEdit,
   listAiEdits,
+  listRevisions,
+  rejectRevisions,
+  showRevision,
   showAiEdit,
   resetAiEdits,
   undoAiEdit,
   AiEditError,
   type Assistant,
 } from './ai-edits';
+import { configureWordReview, currentReviewer } from './word-review';
 import { callTool, listTools, openCategory, toolSchema, ToolCallError } from './tools/index';
 import { currentSelection, refreshSelectionSoon, watchSelection } from './selection';
 import type { OfficeCategory } from './tools/types';
 import { clearHighlight, highlightTextWhenReady } from './highlight';
+import {
+  getDocumentLifetimeSignal,
+  isDocumentContentReady,
+  waitForDocumentContentReady,
+} from '../onlyoffice/open-state';
 import { asHostTheme, setHostTheme } from '../editor-theme';
 
 type Post = (type: string, payload: Record<string, unknown>, id?: string) => void;
@@ -92,7 +101,7 @@ export async function handleOfficeMessage(type: string, payload: Record<string, 
         return;
       case 'office:call': {
         const { result, edit } = await callTool(String(payload.name || ''), payload.args ?? {}, {
-          assistant,
+          assistant: payload.author === 'reviewer' ? currentReviewer() : assistant,
           review: typeof payload.review === 'boolean' ? payload.review : review,
         });
         reply({ ok: true, result, ...(edit ? { edit } : {}) });
@@ -100,6 +109,32 @@ export async function handleOfficeMessage(type: string, payload: Record<string, 
         refreshSelectionSoon();
         return;
       }
+      case 'office:word-review':
+      case 'office:revisions': {
+        const signal = getDocumentLifetimeSignal();
+        await waitForDocumentContentReady(15000, signal);
+        if (signal.aborted || !isDocumentContentReady()) {
+          reply({ ok: false, code: 'NOT_READY', message: 'document content unavailable' });
+          return;
+        }
+        const result =
+          type === 'office:word-review'
+            ? configureWordReview(payload.reviewerName, signal, assistant.id)
+            : listRevisions(payload.offset, payload.limit);
+        reply({ ok: true, ...result });
+        return;
+      }
+      case 'office:revisions-reject': {
+        const { rejected } = rejectRevisions(payload.from, payload.to, payload.authors);
+        reply({ ok: true, rejected });
+        if (rejected) post('office:ai-edits-changed', { edits: listAiEdits() });
+        return;
+      }
+      case 'office:revision-show':
+        clearHighlight();
+        showRevision(payload.id);
+        reply({ ok: true, shown: true });
+        return;
       case 'office:ai-edits':
         reply({ ok: true, edits: listAiEdits() });
         return;
