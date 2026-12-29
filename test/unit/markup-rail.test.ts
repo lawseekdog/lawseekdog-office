@@ -75,20 +75,22 @@ describe('markup rail pure helpers', () => {
     expect(placed[2].top).toBe(336);
   });
 
-  it('prefers ONLYOFFICE GetValue() over fallback text accessors', () => {
-    expect(changeTextOf({ GetValue: () => '自合伙企业营业执照签发之日起二十年' })).toBe(
+  it('prefers ONLYOFFICE GetValue() (string or array of tokens) over fallback text accessors', () => {
+    expect(changeTextOf({ GetValue: () => ['自合伙企业营业执照签发之日起', '二十年'] })).toBe(
       '自合伙企业营业执照签发之日起二十年',
     );
+    expect(changeTextOf({ GetValue: () => ['附件', 0, '说明'] })).toBe('附件[图片]说明');
     expect(changeTextOf({ get_Value: () => '删去自动续期三年' })).toBe('删去自动续期三年');
     expect(changeTextOf({ GetValue: () => null, GetText: () => '旧文本' })).toBe('旧文本');
-    expect(changeTextOf({ GetValue: () => '' }, { GetInternalText: () => '段落文本' })).toBe('段落文本');
+    expect(changeTextOf({ GetValue: () => [] }, { GetInternalText: () => '段落文本' })).toBe('段落文本');
   });
 
-  it('drops invalid revisions and collapses redundant ParaAdd/ParaRem when a matching text change exists', () => {
+  it('drops invalid and non-content formatting revisions, and collapses redundant ParaAdd/ParaRem', () => {
     const paraA = { id: 'pA' };
     const paraB = { id: 'pB' };
     const changes: RailChangeLike[] = [
       { IsValid: () => false, GetType: () => 1, GetUserName: () => '张律师', GetElement: () => paraA },
+      { IsValid: () => true, GetType: () => 99, GetUserName: () => '张律师', GetElement: () => paraA },
       { IsValid: () => true, GetType: () => CODES.TextAdd, GetUserName: () => '张律师', GetElement: () => paraA },
       { IsValid: () => true, GetType: () => CODES.ParaAdd, GetUserName: () => '张律师', GetElement: () => paraA },
       { IsValid: () => true, GetType: () => CODES.ParaAdd, GetUserName: () => '张律师', GetElement: () => paraB },
@@ -160,7 +162,7 @@ describe('installMarkupRail DOM lifecycle and actions', () => {
       GetType: () => CODES.TextAdd,
       GetUserName: () => '张凯律师',
       GetDateTime: () => new Date(2026, 11, 29, 10, 15).getTime(),
-      GetValue: () => '二十年',
+      GetValue: () => ['二十年'],
       GetElement: () => para,
     };
     (window as unknown as { Asc: unknown }).Asc = {

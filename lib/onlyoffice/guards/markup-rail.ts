@@ -112,10 +112,26 @@ function changeDateMsOf(change: RailChangeLike): number {
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
 }
 
-/** Reads the revision snippet from ONLYOFFICE's `GetValue()` (preferred), falling back to `GetText()` / paragraph. */
+function flattenChangeValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  if (Array.isArray(value)) {
+    const parts: string[] = [];
+    for (const entry of value) {
+      if (typeof entry === 'string') parts.push(entry);
+      else if (entry === 0) parts.push('[图片]');
+      else if (entry === 1) parts.push('[形状]');
+      else if (entry === 2) parts.push('[图表]');
+      else if (entry === 3) parts.push('[公式]');
+    }
+    return parts.join('');
+  }
+  return '';
+}
+
+/** Reads the revision snippet from ONLYOFFICE's `GetValue()` (string or token array), falling back to `GetText()` / paragraph. */
 export function changeTextOf(change: RailChangeLike, para?: { GetInternalText?: () => string }): string {
-  const value = typeof change.GetValue === 'function' ? change.GetValue() : change.get_Value?.();
-  if (typeof value === 'string' && value.trim()) return value;
+  const value = flattenChangeValue(typeof change.GetValue === 'function' ? change.GetValue() : change.get_Value?.());
+  if (value.trim()) return value;
   const text = typeof change.GetText === 'function' ? change.GetText() : '';
   if (typeof text === 'string' && text.trim()) return text;
   const paraText = para?.GetInternalText?.();
@@ -127,7 +143,12 @@ export function changeTextOf(change: RailChangeLike, para?: { GetInternalText?: 
  * matching `TextAdd`/`TextRem` from the same author so an inserted clause shows as one clean balloon.
  */
 export function normalizeRailChanges(changes: readonly RailChangeLike[], codes: RailRevisionCodes): RailChangeLike[] {
-  const valid = changes.filter((item) => typeof item.IsValid !== 'function' || item.IsValid());
+  const contentTypes = new Set<number>([codes.TextAdd, codes.TextRem, codes.ParaAdd, codes.ParaRem]);
+  const valid = changes.filter((item) => {
+    if (typeof item.IsValid === 'function' && !item.IsValid()) return false;
+    const t = changeTypeOf(item);
+    return t !== undefined && contentTypes.has(t);
+  });
   const textKeys = new Set<string>();
   const paraIndex = new Map<unknown, number>();
   let nextPara = 0;
