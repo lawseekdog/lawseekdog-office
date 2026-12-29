@@ -14,7 +14,22 @@ interface WordApi {
     };
   };
   WordControl?: {
-    m_oLogicDocument?: unknown;
+    m_oLogicDocument?: {
+      TrackRevisionsManager?: {
+        Get_AllChanges?: () => Record<
+          string,
+          {
+            IsValid?: () => boolean;
+            GetUserName?: () => string | null;
+            SetUserName?: (name: string) => void;
+          }[]
+        >;
+      };
+      Content?: {
+        GetReviewInfo?: () => { GetUserName?: () => string | null; SetUserName?: (name: string) => void } | null;
+      }[];
+      UpdateInterface?: (force: boolean) => void;
+    };
     m_nZoomValue?: number;
     m_nZoomType?: number;
     calculate_zoom_FitToWidth?(): number;
@@ -32,6 +47,7 @@ type WordWindow = {
   Asc: { editor: WordApi; c_oAscDisplayModeInReview: { Edit: number } };
   AscWord: { Run: { prototype: Run } };
   AscCommonWord: { CDocumentColor: new (r: number, g: number, b: number) => unknown };
+  __lsdMarkupRail?: { refresh?: () => void };
 };
 let configured: AbortSignal | null = null;
 
@@ -109,8 +125,43 @@ function fitSheet(win: Window, api: WordApi, signal: AbortSignal) {
   fit();
 }
 
+function reauthorTrackedChanges(api: WordApi, fromAuthors: readonly string[], toName: string): number {
+  const match = new Set(fromAuthors.map((name) => name.trim()).filter(Boolean));
+  if (match.size === 0 || !toName.trim()) return 0;
+  const logic = api.WordControl?.m_oLogicDocument;
+  const map = logic?.TrackRevisionsManager?.Get_AllChanges?.();
+  let updated = 0;
+  if (map) {
+    for (const list of Object.values(map)) {
+      if (!Array.isArray(list)) continue;
+      for (const change of list) {
+        if (typeof change.IsValid === 'function' && !change.IsValid()) continue;
+        const current = change.GetUserName?.()?.trim() ?? '';
+        if (!match.has(current) || current === toName) continue;
+        if (typeof change.SetUserName === 'function') {
+          change.SetUserName(toName);
+          updated += 1;
+        }
+      }
+    }
+  }
+  for (const para of logic?.Content ?? []) {
+    const info = para.GetReviewInfo?.();
+    const current = info?.GetUserName?.()?.trim() ?? '';
+    if (info && match.has(current) && current !== toName && typeof info.SetUserName === 'function') {
+      info.SetUserName(toName);
+    }
+  }
+  if (updated > 0) {
+    api.WordControl?.m_oDrawingDocument?.ClearCachePages();
+    api.WordControl?.m_oDrawingDocument?.FirePaint();
+    logic?.UpdateInterface?.(true);
+  }
+  return updated;
+}
+
 /** Opt-in Word review session. Do not change the file's global tracking setting. */
-export function configureWordReview(name: unknown, signal: AbortSignal, assistantId: string) {
+export function configureWordReview(name: unknown, signal: AbortSignal, assistantId: string, reauthorFrom?: unknown) {
   if (
     name !== undefined &&
     (typeof name !== 'string' || !name.trim() || name.trim().length > 64 || /[\p{Cc}\p{Cf}]/u.test(name))
@@ -124,9 +175,9 @@ export function configureWordReview(name: unknown, signal: AbortSignal, assistan
     throw new AiEditError('document is read-only', 'READ_ONLY');
   const user = api.DocInfo?.get_UserInfo();
   if (!user || user.get_Id() === assistantId) throw new AiEditError('reviewer unavailable', 'NOT_READY');
+  const win = document.querySelector<HTMLIFrameElement>('iframe[name="frameEditor"]')
+    ?.contentWindow as unknown as WordWindow | null;
   if (configured !== signal) {
-    const win = document.querySelector<HTMLIFrameElement>('iframe[name="frameEditor"]')
-      ?.contentWindow as unknown as WordWindow | null;
     if (win?.Asc?.editor !== api || !win.AscWord?.Run?.prototype?.GetReviewColor || !win.AscCommonWord?.CDocumentColor)
       throw new AiEditError('review colors unavailable', 'NOT_READY');
     const initialName = user.get_FullName();
@@ -146,13 +197,32 @@ export function configureWordReview(name: unknown, signal: AbortSignal, assistan
     fitSheet(win as unknown as Window, api, signal);
     configured = signal;
   }
-  if (typeof name === 'string' && name.trim() !== user.get_FullName()) {
-    // Word coalesces adjacent changes by local author id. Keep earlier signatures
-    // intact even when the next keystroke is adjacent to the last revision.
-    user.put_Id(crypto.randomUUID());
-    user.put_FullName(name.trim());
+  let reauthored = 0;
+  const previousName = user.get_FullName();
+  if (typeof name === 'string') {
+    const nextName = name.trim();
+    if (nextName !== previousName) {
+      // Word coalesces adjacent changes by local author id. Keep earlier signatures
+      // intact even when the next keystroke is adjacent to the last revision.
+      user.put_Id(crypto.randomUUID());
+      user.put_FullName(nextName);
+    }
+    const fromList =
+      typeof reauthorFrom === 'string'
+        ? [reauthorFrom]
+        : Array.isArray(reauthorFrom)
+          ? reauthorFrom.filter((v): v is string => typeof v === 'string')
+          : [];
+    if (fromList.length > 0) {
+      reauthored = reauthorTrackedChanges(api, fromList, nextName);
+      if (reauthored > 0) win?.__lsdMarkupRail?.refresh?.();
+    }
   }
-  return { reviewerName: user.get_FullName(), tracking: api.asc_IsTrackRevisions() };
+  return {
+    reviewerName: user.get_FullName(),
+    tracking: api.asc_IsTrackRevisions(),
+    ...(reauthored > 0 ? { reauthored } : {}),
+  };
 }
 
 /** The lawyer whose name the open document's own revisions carry: a review suggestion is written as theirs. */

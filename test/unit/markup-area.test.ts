@@ -226,4 +226,25 @@ describe('a document view whose markup card opens, scrolls and closes', () => {
 
     vi.advanceTimersByTime(500);
   });
+
+  it('pins the markup track steadily for the all-markup rail even when single cards close', () => {
+    const view = openView(900, 108);
+    expect(view.control.m_bIsHorScrollVisible).toBe(false);
+
+    // measure() reports geometry without opening horizontal scroll on its own.
+    const measured = view.area.measure()!;
+    expect(measured.left).toBeGreaterThan(view.page.right);
+    expect(view.control.m_bIsHorScrollVisible).toBe(false);
+
+    // Pinning expands the track and ignores close() calls until unpinned.
+    view.area.setPinned(true);
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+    view.area.close();
+    vi.runAllTimers();
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+
+    // Unpinning restores natural width cleanly.
+    view.area.setPinned(false);
+    expect(view.control.m_bIsHorScrollVisible).toBe(false);
+  });
 });

@@ -55,6 +55,9 @@ function openDocument(blocks: Block[]) {
       IsValid: () => true,
       GetType: () => type,
       GetUserName: () => run.by,
+      SetUserName: (next: string) => {
+        run.by = next;
+      },
       GetElement: () => ({ GetDocumentPositionFromObject: () => [{ Class: doc, Position: at }] }),
       get_StartPos: () => start,
     };
@@ -64,7 +67,12 @@ function openDocument(blocks: Block[]) {
       IsParagraph: () => true,
       IsEmpty: () => block.text.length === 0,
       GetReviewType: () => (block.insertedBy ? 2 : 0),
-      GetReviewInfo: () => ({ GetUserName: () => block.insertedBy ?? '' }),
+      GetReviewInfo: () => ({
+        GetUserName: () => block.insertedBy ?? '',
+        SetUserName: (next: string) => {
+          block.insertedBy = next;
+        },
+      }),
     }));
   };
   sync();
@@ -146,6 +154,30 @@ describe('whose name a change carries', () => {
     expect(currentReviewer().id).not.toBe('account');
     session.abort();
     expect(() => currentReviewer()).toThrow(expect.objectContaining({ code: 'NOT_READY' }));
+  });
+
+  it('re-authors matching pending revisions and refreshes the markup rail without touching other parties', () => {
+    const blocks: Block[] = [
+      {
+        text: [
+          { value: '三日', by: '对方', removed: true },
+          { value: '五日', by: '王律师' },
+        ],
+      },
+      { text: [{ value: '补充条款', by: '小简' }], insertedBy: '小简' },
+    ];
+    startEditor(blocks);
+    const refresh = vi.fn();
+    (frame as unknown as { __lsdMarkupRail?: { refresh: () => void } }).__lsdMarkupRail = { refresh };
+
+    configureWordReview(undefined, session.signal, 'xiaojian');
+    const result = configureWordReview('张凯律师', session.signal, 'xiaojian', ['王律师', '小简']);
+    expect(result).toMatchObject({ reviewerName: '张凯律师', reauthored: 3 });
+    expect(blocks[0].text[0].by).toBe('对方');
+    expect(blocks[0].text[1].by).toBe('张凯律师');
+    expect(blocks[1].text[0].by).toBe('张凯律师');
+    expect(blocks[1].insertedBy).toBe('张凯律师');
+    expect(refresh).toHaveBeenCalledOnce();
   });
 });
 
@@ -253,5 +285,31 @@ describe('office:scroll-top', () => {
     expect(scrollToY).toHaveBeenCalledWith(0, false);
     expect(onScroll).toHaveBeenCalledOnce();
     expect(post).toHaveBeenCalledWith('office:result', { ok: true }, 'top-1');
+  });
+});
+
+describe('office:markup-rail', () => {
+  it('toggles and reports the editor markup rail state', async () => {
+    startEditor();
+    let active = false;
+    const setEnabled = vi.fn((next: boolean) => {
+      active = next;
+      return active;
+    });
+    (
+      frame as unknown as { __lsdMarkupRail?: { isEnabled: () => boolean; setEnabled: (v: boolean) => boolean } }
+    ).__lsdMarkupRail = {
+      isEnabled: () => active,
+      setEnabled,
+    };
+    const post = vi.fn();
+    setOfficePoster(post);
+
+    await handleOfficeMessage('office:markup-rail', { enabled: true }, 'rail-1');
+    expect(setEnabled).toHaveBeenCalledWith(true);
+    expect(post).toHaveBeenCalledWith('office:result', { ok: true, enabled: true }, 'rail-1');
+
+    await handleOfficeMessage('office:markup-rail', {}, 'rail-2');
+    expect(post).toHaveBeenCalledWith('office:result', { ok: true, enabled: true }, 'rail-2');
   });
 });

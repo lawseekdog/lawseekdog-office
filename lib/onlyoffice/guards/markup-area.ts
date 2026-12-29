@@ -84,6 +84,12 @@ export interface MarkupArea {
   open():
     | (Pick<CardLayout, 'left' | 'width' | 'viewWidth'> & { readonly pageLeft: number; readonly pageRight: number })
     | null;
+  /** Measure current page and right-margin card geometry without toggling card state. */
+  measure():
+    | (Pick<CardLayout, 'left' | 'width' | 'viewWidth'> & { readonly pageLeft: number; readonly pageRight: number })
+    | null;
+  /** Keep the right-side markup track expanded steadily for the all-markup balloon rail. */
+  setPinned(pinned: boolean): void;
   /** Scroll horizontally just enough to bring an actively edited card (e.g. new comment textarea) into view. */
   reveal(): void;
   /** The card has closed: restore the natural document width and scroll state after a brief settle window. */
@@ -104,6 +110,7 @@ export function installMarkupArea(
   const view = () => control.m_oEditor.HtmlElement.width / ratio();
 
   let cardOpen = false;
+  let pinned = false;
   let naturalDocWidth = control.m_dDocumentWidth;
   let recalculatingSize = false;
   let syncing = false;
@@ -280,6 +287,21 @@ export function installMarkupArea(
     };
   }
 
+  const measureLayout = () => {
+    const seen = visiblePages();
+    if (seen.length === 0) return null;
+    const vw = view();
+    const pageLeft = Math.min(...seen.map((page) => page.drawingPage.left));
+    const pageRight = Math.max(...seen.map((page) => page.drawingPage.right));
+    return {
+      left: Math.round(pageRight + GAP),
+      width: CARD_WIDTH,
+      viewWidth: Math.round(vw),
+      pageLeft: Math.round(pageLeft),
+      pageRight: Math.round(pageRight),
+    };
+  };
+
   return {
     open() {
       win.clearTimeout(closeTimer);
@@ -296,18 +318,29 @@ export function installMarkupArea(
           syncCanvasWidth(false);
         }
       }
-      const seen = visiblePages();
-      if (seen.length === 0) return null;
-      const vw = view();
-      const pageLeft = Math.min(...seen.map((page) => page.drawingPage.left));
-      const pageRight = Math.max(...seen.map((page) => page.drawingPage.right));
-      return {
-        left: Math.round(pageRight + GAP),
-        width: CARD_WIDTH,
-        viewWidth: Math.round(vw),
-        pageLeft: Math.round(pageLeft),
-        pageRight: Math.round(pageRight),
-      };
+      return measureLayout();
+    },
+    measure() {
+      return measureLayout();
+    },
+    setPinned(next: boolean) {
+      if (pinned === next) return;
+      pinned = next;
+      win.clearTimeout(closeTimer);
+      closeTimer = undefined;
+      pendingClose = false;
+      if (pinned) {
+        if (!cardOpen) {
+          naturalDocWidth = control.m_dDocumentWidth;
+          cardOpen = true;
+        }
+        pendingOpenSync = false;
+        syncCanvasWidth(false);
+      } else {
+        cardOpen = false;
+        pendingOpenSync = false;
+        syncCanvasWidth(true);
+      }
     },
     reveal() {
       if (!cardOpen) return;
@@ -329,6 +362,7 @@ export function installMarkupArea(
       }
     },
     close() {
+      if (pinned) return;
       pendingOpenSync = false;
       if (!cardOpen) return;
       if (scrollingVertically) {
@@ -338,6 +372,7 @@ export function installMarkupArea(
       if (closeTimer !== undefined) return;
       closeTimer = win.setTimeout(() => {
         closeTimer = undefined;
+        if (pinned) return;
         if (scrollingVertically) {
           pendingClose = true;
           return;
