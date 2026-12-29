@@ -166,7 +166,10 @@ const COMPRESSIBLE = new Set([
   '.bin',
 ]);
 
+// The editor loads both root catalogs even when no plugins or themes are configured.
+const EMBED_EDITOR_CATALOGS = new Set(['plugins.json', 'themes.json']);
 const EMBED_ONLY_ROOT_FILES = new Set([
+  ...EMBED_EDITOR_CATALOGS,
   'editor.html',
   'manifest.json',
   'theme-presentation.js',
@@ -500,12 +503,7 @@ async function put(object) {
   const source = object.content ?? readFileSync(object.file);
   const sha256 = createHash('sha256').update(source).digest('hex');
   const existing = await head(object.key);
-  const expectedEncoding =
-    object.encoding === 'br'
-      ? 'br'
-      : object.encoding === 'gzip'
-        ? 'gzip'
-        : null;
+  const expectedEncoding = object.encoding === 'br' ? 'br' : object.encoding === 'gzip' ? 'gzip' : null;
   if (
     existing?.sha256 === sha256 &&
     existing?.contentType === object.headers['Content-Type'] &&
@@ -603,14 +601,21 @@ async function removeObject(key) {
 
 const { objects, excluded } = plan();
 const plannedKeys = new Set(objects.map((o) => o.key));
+if (embedOnly) {
+  for (const key of EMBED_EDITOR_CATALOGS) {
+    if (!plannedKeys.has(key)) throw new Error(`publish_cos_missing_editor_catalog:${key}`);
+  }
+}
 console.log(
   `publish_cos bucket=${bucket} objects=${objects.length} excluded=${excluded} embedOnly=${embedOnly} prune=${prune} origin=${origin}${dryRun ? ' (dry run)' : ''}`,
 );
 if (dryRun) {
-  for (const o of objects.filter((x) =>
-    /^(index\.html|robots\.txt|LICENSE|NOTICE|editor|sw\.js|fonts\/282|sdkjs\/common\/wasm\/x2t\/x2t\.wasm\.br|web-apps\/apps\/api\/documents\/api\.js)$/u.test(
-      x.key,
-    ),
+  for (const o of objects.filter(
+    (x) =>
+      EMBED_EDITOR_CATALOGS.has(x.key) ||
+      /^(index\.html|robots\.txt|LICENSE|NOTICE|editor|sw\.js|fonts\/282|sdkjs\/common\/wasm\/x2t\/x2t\.wasm\.br|web-apps\/apps\/api\/documents\/api\.js)$/u.test(
+        x.key,
+      ),
   ))
     console.log(o.key, JSON.stringify(o.headers), o.encoding ?? '-');
   if (prune && secretId && secretKey) {
@@ -623,7 +628,9 @@ if (dryRun) {
   process.exit(0);
 }
 async function purgeCdnUrls(keys) {
-  const targets = [...new Set(keys)].filter((key) => key.startsWith('sdkjs/') || key.startsWith('web-apps/'));
+  const targets = [...new Set(keys)].filter(
+    (key) => key.startsWith('sdkjs/') || key.startsWith('web-apps/') || EMBED_EDITOR_CATALOGS.has(key),
+  );
   if (!purgeCdn || !targets.length || !/^https:\/\/[^/]+$/iu.test(origin)) return;
   const cdnHost = 'cdn.tencentcloudapi.com';
   const service = 'cdn';
