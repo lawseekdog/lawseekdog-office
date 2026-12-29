@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
+  changeTextOf,
   formatRailTimestamp,
   installMarkupRail,
   layoutRailCards,
@@ -72,6 +73,15 @@ describe('markup rail pure helpers', () => {
     expect(placed[0].top).toBe(96);
     expect(placed[1].top).toBe(placed[0].top + 80 + 10);
     expect(placed[2].top).toBe(336);
+  });
+
+  it('prefers ONLYOFFICE GetValue() over fallback text accessors', () => {
+    expect(changeTextOf({ GetValue: () => '自合伙企业营业执照签发之日起二十年' })).toBe(
+      '自合伙企业营业执照签发之日起二十年',
+    );
+    expect(changeTextOf({ get_Value: () => '删去自动续期三年' })).toBe('删去自动续期三年');
+    expect(changeTextOf({ GetValue: () => null, GetText: () => '旧文本' })).toBe('旧文本');
+    expect(changeTextOf({ GetValue: () => '' }, { GetInternalText: () => '段落文本' })).toBe('段落文本');
   });
 
   it('drops invalid revisions and collapses redundant ParaAdd/ParaRem when a matching text change exists', () => {
@@ -150,7 +160,7 @@ describe('installMarkupRail DOM lifecycle and actions', () => {
       GetType: () => CODES.TextAdd,
       GetUserName: () => '张凯律师',
       GetDateTime: () => new Date(2026, 11, 29, 10, 15).getTime(),
-      GetText: () => '二十年',
+      GetValue: () => '二十年',
       GetElement: () => para,
     };
     (window as unknown as { Asc: unknown }).Asc = {
@@ -177,11 +187,12 @@ describe('installMarkupRail DOM lifecycle and actions', () => {
     };
 
     const setPinned = vi.fn();
+    const reveal = vi.fn();
     const markup: MarkupArea = {
       open: () => ({ left: 680, width: 240, viewWidth: 1000, pageLeft: 60, pageRight: 668 }),
       measure: () => ({ left: 680, width: 240, viewWidth: 1000, pageLeft: 60, pageRight: 668 }),
       setPinned,
-      reveal: vi.fn(),
+      reveal,
       close: vi.fn(),
     };
 
@@ -191,6 +202,7 @@ describe('installMarkupRail DOM lifecycle and actions', () => {
     expect(controller.setEnabled(true)).toBe(true);
     expect(document.body.classList.contains('lsw-rail-active')).toBe(true);
     expect(setPinned).toHaveBeenCalledWith(true);
+    expect(reveal).toHaveBeenCalledTimes(1);
 
     // Flush scheduled RAF render.
     const cb = rafQueue.shift();

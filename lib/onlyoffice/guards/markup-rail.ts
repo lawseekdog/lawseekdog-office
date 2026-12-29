@@ -42,6 +42,8 @@ export interface RailChangeLike {
   get_UserId?: () => string | null;
   GetDateTime?: () => number;
   get_DateTime?: () => number;
+  GetValue?: () => unknown;
+  get_Value?: () => unknown;
   GetText?: () => string;
   GetElement?: () => unknown;
   get_Paragraph?: () => unknown;
@@ -108,6 +110,16 @@ function changeUserOf(change: RailChangeLike): string {
 function changeDateMsOf(change: RailChangeLike): number {
   const raw = typeof change.GetDateTime === 'function' ? change.GetDateTime() : change.get_DateTime?.();
   return typeof raw === 'number' && Number.isFinite(raw) ? raw : 0;
+}
+
+/** Reads the revision snippet from ONLYOFFICE's `GetValue()` (preferred), falling back to `GetText()` / paragraph. */
+export function changeTextOf(change: RailChangeLike, para?: { GetInternalText?: () => string }): string {
+  const value = typeof change.GetValue === 'function' ? change.GetValue() : change.get_Value?.();
+  if (typeof value === 'string' && value.trim()) return value;
+  const text = typeof change.GetText === 'function' ? change.GetText() : '';
+  if (typeof text === 'string' && text.trim()) return text;
+  const paraText = para?.GetInternalText?.();
+  return typeof paraText === 'string' ? paraText : '';
 }
 
 /**
@@ -293,7 +305,7 @@ export function installMarkupRail(win: Window, doc: Document, markup: MarkupArea
 
       const t = changeTypeOf(change);
       const kind: 'insert' | 'delete' = t === codes.TextRem || t === codes.ParaRem ? 'delete' : 'insert';
-      const rawText = (typeof change.GetText === 'function' ? change.GetText() : '') || para?.GetInternalText?.() || '';
+      const rawText = changeTextOf(change, para);
       out.push({
         id: String(typeof change.GetId === 'function' ? change.GetId() : index),
         kind,
@@ -490,8 +502,10 @@ export function installMarkupRail(win: Window, doc: Document, markup: MarkupArea
       enabled = Boolean(next);
       doc.body.classList.toggle('lsw-rail-active', enabled);
       markup?.setPinned(enabled);
-      if (enabled) scheduleRender();
-      else {
+      if (enabled) {
+        markup?.reveal();
+        scheduleRender();
+      } else {
         if (rafId !== 0) {
           win.cancelAnimationFrame(rafId);
           rafId = 0;
