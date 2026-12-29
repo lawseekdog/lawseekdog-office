@@ -23,7 +23,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 
 const argument = (name, fallback) => {
   const at = process.argv.indexOf(`--${name}`);
@@ -418,9 +418,9 @@ function plan() {
       } else {
         headers['Content-Type'] =
           key === 'editor' || key === 'history' ? TYPES['.html'] : (TYPES[ext] ?? 'application/octet-stream');
-        if ((key.startsWith('sdkjs/') || key.startsWith('web-apps/')) && (ext === '.js' || ext === '.css')) {
-          encoding = 'br-compress';
-        } else if (COMPRESSIBLE.has(ext) || key === 'editor' || key === 'history') {
+        // COS serves objects verbatim regardless of Accept-Encoding; keep JS/CSS gzip-compressed (never pre-compressed
+        // brotli) so corporate inspection proxies that strip `br` from Accept-Encoding never fail to decode sdkjs/web-apps.
+        if (COMPRESSIBLE.has(ext) || key === 'editor' || key === 'history') {
           encoding = 'gzip';
         }
       }
@@ -501,7 +501,7 @@ async function put(object) {
   const sha256 = createHash('sha256').update(source).digest('hex');
   const existing = await head(object.key);
   const expectedEncoding =
-    object.encoding === 'br' || object.encoding === 'br-compress'
+    object.encoding === 'br'
       ? 'br'
       : object.encoding === 'gzip'
         ? 'gzip'
@@ -516,15 +516,7 @@ async function put(object) {
   }
   let body = source;
   const headers = { ...object.headers, 'x-cos-meta-sha256': sha256 };
-  if (object.encoding === 'br-compress') {
-    const compressed = brotliCompressSync(source, {
-      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 },
-    });
-    if (compressed.length < source.length * 0.95) {
-      body = compressed;
-      headers['Content-Encoding'] = 'br';
-    }
-  } else if (object.encoding === 'gzip') {
+  if (object.encoding === 'gzip') {
     const zipped = gzipSync(source, { level: 9 });
     // Only when it pays: a store of already-compressed bytes (png, fonts that do not shrink) stays as it is.
     if (zipped.length < source.length * 0.95) {
