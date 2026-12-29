@@ -5,7 +5,9 @@ import {
   installMarkupRail,
   layoutRailCards,
   normalizeRailChanges,
+  resolveChangeAnchorMm,
   type RailChangeLike,
+  type RailParagraphLike,
   type RailRevisionCodes,
 } from '../../lib/onlyoffice/guards/markup-rail';
 import type { MarkupArea } from '../../lib/onlyoffice/guards/markup-area';
@@ -99,6 +101,27 @@ describe('markup rail pure helpers', () => {
     expect(normalized).toHaveLength(2);
     expect(normalized[0].GetType?.()).toBe(CODES.TextAdd);
     expect(normalized[1].GetElement?.()).toBe(paraB);
+  });
+
+  it('resolves exact multi-page line anchor for unselected paragraphs via Get_ParaPosByContentPos', () => {
+    const endPos = { id: 'end-pos-line-2' };
+    const para: RailParagraphLike = {
+      IsRecalculated: () => true,
+      Pages: [{ X: 25, Y: 40, XLimit: 185 }],
+      Lines: [
+        { Top: 0, Bottom: 6 },
+        { Top: 8, Bottom: 14 },
+        { Top: 16, Bottom: 22 },
+      ],
+      GetAbsolutePage: (localPage) => localPage + 1, // Page 2 (0-indexed = 1)
+      Get_ParaPosByContentPos: (pos) => (pos === endPos ? { Page: 0, Line: 2 } : { Page: 0, Line: 0 }),
+      // Unselected paragraph returns stale (0, 0, Page 0) from GetSelectionBounds: must NOT be used!
+      GetSelectionBounds: () => ({ End: { X: 0, Y: 0, W: 0, H: 0, Page: 0 } }),
+    };
+    const anchor = resolveChangeAnchorMm({ GetEndPos: () => endPos }, para, {
+      Get_PageLimits: (p) => (p === 1 ? { XLimit: 190 } : { XLimit: 180 }),
+    });
+    expect(anchor).toEqual({ xMm: 190, yMm: 59, page: 1 });
   });
 });
 
