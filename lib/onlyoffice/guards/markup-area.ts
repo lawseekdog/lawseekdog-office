@@ -12,6 +12,10 @@ const CARD_WIDTH = 240;
 const GAP = 12;
 /** A card that closes while the next one opens keeps the horizontal scroll area steady. */
 const REST_AFTER_MS = 280;
+/** Wait until active vertical scrolling settles before toggling horizontal scroll width (avoids mid-scroll OnResize). */
+const SCROLL_SETTLE_MS = 360;
+/** Consecutive vertical scroll ticks within this window mark an active scroll gesture. */
+const SCROLL_GESTURE_WINDOW_MS = 260;
 
 export interface CardLayout {
   /** Card left edge in editor-viewport CSS pixels (always strictly greater than the page's right edge). */
@@ -64,6 +68,7 @@ export interface MarkupControl {
   m_dDocumentWidth: number;
   m_dScrollX: number;
   m_dScrollX_max?: number;
+  m_dScrollY?: number;
   m_oEditor: { HtmlElement: { width: number } };
   m_oDrawingDocument: { m_arrPages: Page[]; m_lDrawingFirst: number; m_lDrawingEnd: number };
   m_oScrollHorApi?: { scrollToX?: (x: number) => void };
@@ -103,6 +108,12 @@ export function installMarkupArea(
   let recalculatingSize = false;
   let syncing = false;
   let closeTimer: number | undefined;
+  let lastScrollY = control.m_dScrollY;
+  let lastVertMoveAt = -Infinity;
+  let scrollingVertically = false;
+  let scrollSettleTimer: number | undefined;
+  let pendingOpenSync = false;
+  let pendingClose = false;
 
   const visiblePages = (): Page[] => {
     const { m_arrPages: pages, m_lDrawingFirst: first, m_lDrawingEnd: end } = control.m_oDrawingDocument;
@@ -125,7 +136,7 @@ export function installMarkupArea(
   };
 
   const desiredDocumentWidth = (): number => {
-    if (!cardOpen) return naturalDocWidth;
+    if (!cardOpen || pendingOpenSync) return naturalDocWidth;
     const vw = view();
     if (!(vw > 0)) return naturalDocWidth;
     return markupLayout(vw, pageRightAtZero(vw), naturalDocWidth, control.m_dScrollX).documentWidth;
@@ -170,7 +181,7 @@ export function installMarkupArea(
   control.OnCalculatePagesPlace = function (this: MarkupControl) {
     const vw = view();
     const extra = this.m_dDocumentWidth - naturalDocWidth;
-    if (!cardOpen || extra <= 0 || !(vw > 0)) return place.call(this);
+    if (!cardOpen || pendingOpenSync || extra <= 0 || !(vw > 0)) return place.call(this);
     const realScroll = this.m_dScrollX;
     const center = naturalCenter(vw);
     this.m_dScrollX = this.m_dDocumentWidth / 2 - center + realScroll;
@@ -181,25 +192,18 @@ export function installMarkupArea(
     }
   };
 
-  const origOnScroll = control.OnScroll;
-  if (typeof origOnScroll === 'function') {
-    control.OnScroll = function (this: MarkupControl, arg?: unknown) {
-      const result = origOnScroll.call(this, arg);
-      if (cardOpen && !syncing) onLayout();
-      return result;
-    };
-  }
-
   const syncCanvasWidth = (resetScrollWhenFit: boolean) => {
     const nextWidth = desiredDocumentWidth();
     const changed = control.m_dDocumentWidth !== nextWidth;
+    const needsScrollReset = resetScrollWhenFit && naturalDocWidth <= view() && control.m_dScrollX > 0;
+    if (!changed && !needsScrollReset) return;
     syncing = true;
     try {
       control.m_dDocumentWidth = nextWidth;
       const toggled = control.checkNeedHorScroll?.() ?? false;
       if (!toggled) {
         if (changed) control.UpdateScrolls?.();
-        if (resetScrollWhenFit && naturalDocWidth <= view() && control.m_dScrollX > 0) {
+        if (needsScrollReset) {
           if (typeof control.m_oScrollHorApi?.scrollToX === 'function') control.m_oScrollHorApi.scrollToX(0);
           else control.m_dScrollX = 0;
         }
@@ -210,14 +214,87 @@ export function installMarkupArea(
     }
   };
 
+  const onScrollSettled = () => {
+    scrollSettleTimer = undefined;
+    scrollingVertically = false;
+    if (pendingClose) {
+      pendingClose = false;
+      pendingOpenSync = false;
+      if (cardOpen) {
+        cardOpen = false;
+        syncCanvasWidth(true);
+      }
+      return;
+    }
+    if (pendingOpenSync) {
+      pendingOpenSync = false;
+      if (cardOpen) syncCanvasWidth(false);
+    }
+  };
+
+  const markVerticalScroll = (fromWheel: boolean) => {
+    const now = Date.now();
+    if (fromWheel || now - lastVertMoveAt <= SCROLL_GESTURE_WINDOW_MS) {
+      scrollingVertically = true;
+    }
+    lastVertMoveAt = now;
+    if (scrollingVertically) {
+      if (closeTimer !== undefined) {
+        win.clearTimeout(closeTimer);
+        closeTimer = undefined;
+        pendingClose = true;
+      }
+      win.clearTimeout(scrollSettleTimer);
+      scrollSettleTimer = win.setTimeout(onScrollSettled, SCROLL_SETTLE_MS);
+    }
+  };
+
+  if (typeof win.addEventListener === 'function') {
+    win.addEventListener(
+      'wheel',
+      (event) => {
+        const wheel = event as WheelEvent;
+        if (Math.abs(wheel.deltaY) > 0 && Math.abs(wheel.deltaY) >= Math.abs(wheel.deltaX)) {
+          markVerticalScroll(true);
+        }
+      },
+      { capture: true, passive: true },
+    );
+  }
+
+  const origOnScroll = control.OnScroll;
+  if (typeof origOnScroll === 'function') {
+    control.OnScroll = function (this: MarkupControl, arg?: unknown) {
+      const nextY = this.m_dScrollY;
+      if (typeof nextY === 'number') {
+        if (typeof lastScrollY === 'number' && nextY !== lastScrollY && !syncing) {
+          lastScrollY = nextY;
+          markVerticalScroll(false);
+        } else {
+          lastScrollY = nextY;
+        }
+      }
+      const result = origOnScroll.call(this, arg);
+      if (cardOpen && !syncing) onLayout();
+      return result;
+    };
+  }
+
   return {
     open() {
       win.clearTimeout(closeTimer);
       closeTimer = undefined;
+      pendingClose = false;
       if (!cardOpen) {
         naturalDocWidth = control.m_dDocumentWidth;
         cardOpen = true;
-        syncCanvasWidth(false);
+        if (scrollingVertically) {
+          // Defer horizontal-scrollbar toggle until vertical scroll settles to prevent mid-scroll OnResize jumps.
+          pendingOpenSync = true;
+        } else {
+          pendingOpenSync = false;
+          syncCanvasWidth(false);
+        }
       }
       const seen = visiblePages();
       if (seen.length === 0) return null;
@@ -234,6 +311,10 @@ export function installMarkupArea(
     },
     reveal() {
       if (!cardOpen) return;
+      if (pendingOpenSync) {
+        pendingOpenSync = false;
+        syncCanvasWidth(false);
+      }
       const vw = view();
       if (!(vw > 0)) return;
       const layout = markupLayout(vw, pageRightAtZero(vw), naturalDocWidth, control.m_dScrollX);
@@ -248,9 +329,19 @@ export function installMarkupArea(
       }
     },
     close() {
-      if (!cardOpen || closeTimer !== undefined) return;
+      pendingOpenSync = false;
+      if (!cardOpen) return;
+      if (scrollingVertically) {
+        pendingClose = true;
+        return;
+      }
+      if (closeTimer !== undefined) return;
       closeTimer = win.setTimeout(() => {
         closeTimer = undefined;
+        if (scrollingVertically) {
+          pendingClose = true;
+          return;
+        }
         cardOpen = false;
         syncCanvasWidth(true);
       }, REST_AFTER_MS);

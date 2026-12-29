@@ -3555,7 +3555,12 @@ export function installCompactChrome(win: Window): boolean {
   }
   const RO = (win as unknown as { ResizeObserver?: typeof ResizeObserver }).ResizeObserver;
   if (RO) {
-    const leftRo = new RO(() => win.requestAnimationFrame(() => syncLeftChrome()));
+    const leftRo = new RO(() =>
+      win.requestAnimationFrame(() => {
+        syncLeftChrome();
+        syncViewportWidth();
+      }),
+    );
     if (leftMenu) leftRo.observe(leftMenu);
     const editorContainer = doc.getElementById('editor-container');
     if (editorContainer) leftRo.observe(editorContainer);
@@ -3604,12 +3609,59 @@ export function installCompactChrome(win: Window): boolean {
   // card inside the viewport so its buttons are not cut off.
   let markup: MarkupArea | undefined;
   let reviewPolish: ReviewPopoverPolish | undefined;
-  let placeOpenCard = () => {};
+  let placeOpenCard: (refreshAccent?: boolean) => void = () => {};
+  let placeCardRaf = 0;
+  const schedulePlaceOpenCard = () => {
+    if (placeCardRaf !== 0) return;
+    placeCardRaf = win.requestAnimationFrame(() => {
+      placeCardRaf = 0;
+      placeOpenCard(false);
+    });
+  };
+  let lastViewportWidth = win.innerWidth;
+  let viewportWidthRaf = 0;
+  const syncViewportWidth = () => {
+    const currentWidth = win.innerWidth;
+    if (!(currentWidth > 0) || Math.abs(currentWidth - lastViewportWidth) < 2) return;
+    lastViewportWidth = currentWidth;
+    if (viewportWidthRaf !== 0) return;
+    viewportWidthRaf = win.requestAnimationFrame(() => {
+      viewportWidthRaf = 0;
+      relayoutLeft();
+      if (app === 'DE') {
+        const a = api() as
+          | {
+              zoomFitToWidth?: () => void;
+              WordControl?: {
+                m_nZoomType?: number;
+                m_nZoomValue?: number;
+                calculate_zoom_FitToWidth?: () => number;
+              };
+            }
+          | undefined;
+        const ctrl = a?.WordControl;
+        if (ctrl?.m_nZoomType === 1 && typeof ctrl.calculate_zoom_FitToWidth === 'function') {
+          const target = ctrl.calculate_zoom_FitToWidth();
+          if (target > 0 && Math.abs((ctrl.m_nZoomValue ?? 0) - target) >= 2) {
+            a?.zoomFitToWidth?.();
+          }
+        }
+      }
+      schedulePlaceOpenCard();
+    });
+  };
+  win.addEventListener('resize', syncViewportWidth);
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const ensureConnector = (): { svg: SVGSVGElement; path: SVGPathElement; dot: SVGCircleElement } | null => {
-    const viewer = doc.getElementById('id_viewer');
-    const host = viewer?.parentElement;
-    if (!viewer || !host) return null;
+  let lastSvgBox = '';
+  let lastConnDisplay = '';
+  let lastConnPath = '';
+  let lastConnDot = '';
+  let lastConnAccent = '';
+  const ensureConnector = (
+    viewerRect: DOMRect,
+    hostRect: DOMRect,
+    host: HTMLElement,
+  ): { svg: SVGSVGElement; path: SVGPathElement; dot: SVGCircleElement } | null => {
     let svg = doc.getElementById('lsw-markup-connector') as SVGSVGElement | null;
     if (!svg) {
       svg = doc.createElementNS(SVG_NS, 'svg');
@@ -3621,34 +3673,51 @@ export function installCompactChrome(win: Window): boolean {
       path.setAttribute('stroke-width', '1.25');
       path.setAttribute('stroke-dasharray', '3 2');
       path.setAttribute('stroke-linecap', 'round');
+      path.setAttribute('stroke-opacity', '0.62');
       const dot = doc.createElementNS(SVG_NS, 'circle');
       dot.setAttribute('data-lsw-connector', 'dot');
       dot.setAttribute('r', '2.5');
+      dot.setAttribute('fill-opacity', '0.78');
       svg.appendChild(path);
       svg.appendChild(dot);
       // `#id_viewer` is a <canvas> element: children inside <canvas> are fallback content and never render.
       // Mount the SVG as a sibling on its container so it paints above the canvas and below `.asc-window`.
       host.appendChild(svg);
+      lastSvgBox = '';
+      lastConnDisplay = '';
+      lastConnPath = '';
+      lastConnDot = '';
+      lastConnAccent = '';
     }
-    const hostRect = host.getBoundingClientRect();
-    const viewerRect = viewer.getBoundingClientRect();
-    svg.style.left = `${Math.round(viewerRect.left - hostRect.left)}px`;
-    svg.style.top = `${Math.round(viewerRect.top - hostRect.top)}px`;
-    svg.style.width = `${Math.round(viewerRect.width)}px`;
-    svg.style.height = `${Math.round(viewerRect.height)}px`;
+    const left = Math.round(viewerRect.left - hostRect.left);
+    const top = Math.round(viewerRect.top - hostRect.top);
+    const width = Math.round(viewerRect.width);
+    const height = Math.round(viewerRect.height);
+    const svgBox = `${left}|${top}|${width}|${height}`;
+    if (svgBox !== lastSvgBox) {
+      lastSvgBox = svgBox;
+      svg.style.left = `${left}px`;
+      svg.style.top = `${top}px`;
+      svg.style.width = `${width}px`;
+      svg.style.height = `${height}px`;
+    }
     const path = svg.querySelector<SVGPathElement>('[data-lsw-connector="line"]');
     const dot = svg.querySelector<SVGCircleElement>('[data-lsw-connector="dot"]');
     return path && dot ? { svg, path, dot } : null;
   };
   const hideConnector = () => {
+    if (lastConnDisplay === 'none') return;
     const svg = doc.getElementById('lsw-markup-connector') as SVGSVGElement | null;
-    if (svg) svg.style.display = 'none';
+    if (svg) {
+      svg.style.display = 'none';
+      lastConnDisplay = 'none';
+    }
   };
   const cardAccentColor = (card: HTMLElement): string => {
     const dots = card.querySelectorAll<HTMLElement>('.user-info > .color');
     for (const dot of dots) {
       const item = dot.closest<HTMLElement>('.user-comment-item');
-      if (item && win.getComputedStyle(item).display === 'none') continue;
+      if (item && (item.style.display === 'none' || win.getComputedStyle(item).display === 'none')) continue;
       const color = dot.style.backgroundColor || dot.style.borderColor;
       if (color && color !== 'transparent' && color !== 'rgba(0, 0, 0, 0)') return color;
     }
@@ -3656,38 +3725,122 @@ export function installCompactChrome(win: Window): boolean {
   };
   const watchCommentCard = (commentCard: HTMLElement) => {
     const frame = commentCard.closest<HTMLElement>('.asc-window');
+    let observer: MutationObserver | null = null;
     let lastClipPath = '';
-    const placeCard = () => {
+    let lastBeside: boolean | null = null;
+    let lastOffscreen: boolean | null = null;
+    let lastLeft = '';
+    let lastWidth = '';
+    let lastAccent = '';
+    let cachedAccent = '';
+    const placeCard = (refreshAccent = true) => {
+      // Phase 1: batch all DOM measurements before any style/class writes to prevent layout thrashing.
       const r = commentCard.getBoundingClientRect();
-      if (r.width === 0 || win.getComputedStyle(commentCard).display === 'none') {
+      if (r.width === 0 || r.height === 0) {
         if (frame) {
-          frame.classList.remove('lsw-beside', 'lsw-offscreen');
+          if (lastBeside !== false) {
+            lastBeside = false;
+            frame.classList.remove('lsw-beside');
+          }
+          if (lastOffscreen !== false) {
+            lastOffscreen = false;
+            frame.classList.remove('lsw-offscreen');
+          }
           if (lastClipPath !== '') {
             lastClipPath = '';
             frame.style.removeProperty('clip-path');
           }
         }
         hideConnector();
+        observer?.takeRecords();
         return markup?.close();
       }
       const place = markup?.open() ?? null;
+      const viewerEl = app === 'DE' && frame && place ? doc.getElementById('id_viewer') : null;
+      const hostEl = viewerEl?.parentElement ?? null;
+      const sdkEl = viewerEl ? doc.getElementById('editor_sdk') : null;
+      const offsetParent = app === 'DE' && frame && place ? frame.offsetParent : null;
+      const viewerRect = viewerEl?.getBoundingClientRect() ?? null;
+      const hostRect = hostEl?.getBoundingClientRect() ?? null;
+      const offsetParentRect = offsetParent?.getBoundingClientRect() ?? null;
+      const sdkRect = sdkEl?.getBoundingClientRect() ?? null;
+      const cardRect = app === 'DE' && frame && place ? frame.getBoundingClientRect() : null;
+      const vw = !place ? doc.documentElement.clientWidth : 0;
+      const accent =
+        app === 'DE' && frame && place
+          ? refreshAccent || !cachedAccent
+            ? (cachedAccent = cardAccentColor(commentCard))
+            : cachedAccent
+          : '';
+      const offscreen = place ? place.left >= place.viewWidth || place.left + place.width <= 0 : false;
+      const livePoint =
+        app === 'DE' && frame && place && !offscreen && viewerRect && hostRect && sdkRect && cardRect
+          ? (reviewPolish?.liveAnchor() ?? null)
+          : null;
+      const fallbackAnchor = livePoint && !livePoint.live ? (reviewPolish?.anchor() ?? null) : null;
+      const scrollY = livePoint && !livePoint.live ? (reviewPolish?.currentScrollY() ?? null) : null;
+
+      let geom: ReturnType<typeof connectorGeometry> | null = null;
+      if (place && livePoint && viewerRect && sdkRect && cardRect) {
+        let anchorX: number;
+        let anchorY: number;
+        if (livePoint.live) {
+          anchorX = livePoint.x + (sdkRect.left - viewerRect.left);
+          anchorY = livePoint.y + (sdkRect.top - viewerRect.top);
+        } else {
+          anchorX =
+            livePoint.x +
+            (fallbackAnchor && fallbackAnchor.pageLeftAtSet !== null
+              ? place.pageLeft - fallbackAnchor.pageLeftAtSet
+              : 0) +
+            (sdkRect.left - viewerRect.left);
+          anchorY =
+            livePoint.y -
+            (fallbackAnchor && fallbackAnchor.scrollYAtSet !== null && scrollY !== null
+              ? scrollY - fallbackAnchor.scrollYAtSet
+              : 0) +
+            (sdkRect.top - viewerRect.top);
+        }
+        geom = connectorGeometry({
+          anchorX,
+          anchorY,
+          pageRight: place.pageRight,
+          cardLeft: place.left,
+          cardTop: cardRect.top - viewerRect.top,
+          cardBottom: cardRect.bottom - viewerRect.top,
+          viewWidth: viewerRect.width,
+          viewHeight: viewerRect.height,
+        });
+      }
+
+      // Phase 2: apply only changed DOM writes.
       if (app === 'DE' && frame) {
-        frame.classList.toggle('lsw-beside', place !== null);
+        const beside = place !== null;
+        if (lastBeside !== beside) {
+          lastBeside = beside;
+          frame.classList.toggle('lsw-beside', beside);
+        }
         if (place) {
-          const viewerEl = doc.getElementById('id_viewer');
-          const from = (node: Element | null | undefined) => node?.getBoundingClientRect().left ?? 0;
-          const left = `${Math.round(place.left + from(viewerEl) - from(frame.offsetParent))}px`;
-          if (frame.style.left !== left) frame.style.left = left;
+          const left = `${Math.round(place.left + (viewerRect?.left ?? 0) - (offsetParentRect?.left ?? 0))}px`;
+          if (lastLeft !== left || frame.style.left !== left) {
+            lastLeft = left;
+            frame.style.left = left;
+          }
           const width = `${place.width}px`;
-          if (frame.style.getPropertyValue('--lsw-card') !== width) frame.style.setProperty('--lsw-card', width);
-          const accent = cardAccentColor(commentCard);
-          if (frame.style.getPropertyValue('--lsw-card-accent') !== accent) {
+          if (lastWidth !== width) {
+            lastWidth = width;
+            frame.style.setProperty('--lsw-card', width);
+          }
+          if (lastAccent !== accent) {
+            lastAccent = accent;
             frame.style.setProperty('--lsw-card-accent', accent);
           }
           const clipLeft = Math.max(0, Math.ceil(-place.left));
           const clipRight = Math.max(0, Math.ceil(place.left + place.width - place.viewWidth));
-          const offscreen = place.left >= place.viewWidth || place.left + place.width <= 0;
-          frame.classList.toggle('lsw-offscreen', offscreen);
+          if (lastOffscreen !== offscreen) {
+            lastOffscreen = offscreen;
+            frame.classList.toggle('lsw-offscreen', offscreen);
+          }
           const clipPath = offscreen
             ? 'inset(0px 100% 0px 0px)'
             : clipLeft > 0 || clipRight > 0
@@ -3698,55 +3851,30 @@ export function installCompactChrome(win: Window): boolean {
             if (clipPath) frame.style.clipPath = clipPath;
             else frame.style.removeProperty('clip-path');
           }
-          const livePoint = reviewPolish?.liveAnchor() ?? null;
-          const fallbackAnchor = reviewPolish?.anchor() ?? null;
-          const sdkEl = doc.getElementById('editor_sdk');
-          const conn = !offscreen && livePoint && viewerEl && sdkEl ? ensureConnector() : null;
-          if (conn && livePoint && viewerEl && sdkEl) {
-            const viewerRect = viewerEl.getBoundingClientRect();
-            const sdkRect = sdkEl.getBoundingClientRect();
-            const cardRect = frame.getBoundingClientRect();
-            let anchorX: number;
-            let anchorY: number;
-            if (livePoint.live) {
-              anchorX = livePoint.x + (sdkRect.left - viewerRect.left);
-              anchorY = livePoint.y + (sdkRect.top - viewerRect.top);
+          if (geom?.visible && viewerRect && hostRect && hostEl) {
+            const conn = ensureConnector(viewerRect, hostRect, hostEl);
+            if (conn) {
+              if (lastConnPath !== geom.path) {
+                lastConnPath = geom.path;
+                conn.path.setAttribute('d', geom.path);
+              }
+              const dotPos = `${geom.startX}|${geom.startY}`;
+              if (lastConnDot !== dotPos) {
+                lastConnDot = dotPos;
+                conn.dot.setAttribute('cx', String(geom.startX));
+                conn.dot.setAttribute('cy', String(geom.startY));
+              }
+              if (lastConnAccent !== accent) {
+                lastConnAccent = accent;
+                conn.path.setAttribute('stroke', accent);
+                conn.dot.setAttribute('fill', accent);
+              }
+              if (lastConnDisplay !== 'block') {
+                lastConnDisplay = 'block';
+                conn.svg.style.display = 'block';
+              }
             } else {
-              const scrollY = reviewPolish?.currentScrollY() ?? null;
-              anchorX =
-                livePoint.x +
-                (fallbackAnchor && fallbackAnchor.pageLeftAtSet !== null
-                  ? place.pageLeft - fallbackAnchor.pageLeftAtSet
-                  : 0) +
-                (sdkRect.left - viewerRect.left);
-              anchorY =
-                livePoint.y -
-                (fallbackAnchor && fallbackAnchor.scrollYAtSet !== null && scrollY !== null
-                  ? scrollY - fallbackAnchor.scrollYAtSet
-                  : 0) +
-                (sdkRect.top - viewerRect.top);
-            }
-            const geom = connectorGeometry({
-              anchorX,
-              anchorY,
-              pageRight: place.pageRight,
-              cardLeft: place.left,
-              cardTop: cardRect.top - viewerRect.top,
-              cardBottom: cardRect.bottom - viewerRect.top,
-              viewWidth: viewerRect.width,
-              viewHeight: viewerRect.height,
-            });
-            if (geom.visible) {
-              conn.path.setAttribute('d', geom.path);
-              conn.path.setAttribute('stroke', accent);
-              conn.path.setAttribute('stroke-opacity', '0.62');
-              conn.dot.setAttribute('cx', String(geom.startX));
-              conn.dot.setAttribute('cy', String(geom.startY));
-              conn.dot.setAttribute('fill', accent);
-              conn.dot.setAttribute('fill-opacity', '0.78');
-              conn.svg.style.display = 'block';
-            } else {
-              conn.svg.style.display = 'none';
+              hideConnector();
             }
           } else {
             hideConnector();
@@ -3757,11 +3885,15 @@ export function installCompactChrome(win: Window): boolean {
       }
       for (const id of ['lsw-bubble', 'lsw-comment', 'lsw-handle']) {
         const node = doc.getElementById(id);
-        if (node) node.style.display = 'none';
+        if (node && node.style.display !== 'none') node.style.display = 'none';
       }
-      if (place) return void commentCard.style.removeProperty('left');
-      const vw = doc.documentElement.clientWidth;
-      if (r.right > vw - 8) commentCard.style.setProperty('left', `${Math.max(8, vw - r.width - 8)}px`, 'important');
+      if (place) {
+        if (commentCard.style.left !== '') commentCard.style.removeProperty('left');
+      } else if (r.right > vw - 8) {
+        commentCard.style.setProperty('left', `${Math.max(8, vw - r.width - 8)}px`, 'important');
+      }
+      // Discard mutations caused by our own style/class updates above so MutationObserver never self-loops.
+      observer?.takeRecords();
     };
     placeOpenCard = placeCard;
     // When the lawyer actively focuses a comment input box, scroll horizontally to bring the card into view.
@@ -3772,7 +3904,7 @@ export function installCompactChrome(win: Window): boolean {
       }
     });
     // At once, before the frame is drawn: the vendor's own place is never seen.
-    const observer = new Observer(placeCard);
+    observer = new Observer(() => placeCard(true));
     observer.observe(commentCard, {
       subtree: true,
       childList: true,
@@ -3780,7 +3912,7 @@ export function installCompactChrome(win: Window): boolean {
       attributeFilter: ['style', 'class'],
     });
     if (frame) observer.observe(frame, { attributes: true, attributeFilter: ['style'] });
-    placeCard();
+    placeCard(true);
   };
   const existingCard = doc.getElementById('id-popover');
   if (existingCard) watchCommentCard(existingCard);
@@ -3849,8 +3981,8 @@ export function installCompactChrome(win: Window): boolean {
   if (app === 'DE') {
     installHiddenReviewParaMarksGuard(win);
     const view = (api() as { WordControl?: MarkupControl } | undefined)?.WordControl;
-    markup = installMarkupArea(win, view, () => placeOpenCard());
-    reviewPolish = installReviewPopoverPolish(win, () => placeOpenCard());
+    markup = installMarkupArea(win, view, () => schedulePlaceOpenCard());
+    reviewPolish = installReviewPopoverPolish(win, () => placeOpenCard(true));
   }
 
   // ---- zoom: Cmd/Ctrl with + - 0, Cmd/Ctrl + wheel (a trackpad pinch), and the desktop app's View menu ----------

@@ -190,16 +190,33 @@ describe('office:revisions-reject', () => {
 });
 
 describe('the size of the sheet', () => {
-  it('follows the editor width across narrow and wide viewports', () => {
+  it('fits narrow viewports to width, caps wide viewports at 100%, and resyncs stale fit-to-width zoom', () => {
     const api = startEditor();
     configureWordReview(undefined, session.signal, 'xiaojian');
-    expect(api.zoomFitToWidth).toHaveBeenCalledOnce();
+    expect(api.zoomFitToWidth).not.toHaveBeenCalled();
     resize(72);
     expect(zoom).toMatchObject({ m_nZoomValue: 72, m_nZoomType: 1 });
     resize(85);
     expect(zoom.m_nZoomValue).toBe(85);
-    resize(127);
-    expect(zoom).toMatchObject({ m_nZoomValue: 127, m_nZoomType: 1 });
+    resize(140);
+    expect(zoom).toMatchObject({ m_nZoomValue: 100, m_nZoomType: 0 });
+  });
+
+  it('corrects an initially wide fit-to-width sheet down to 100% and a stale narrow sheet to actual width', () => {
+    // Wide container opened with vendor zoom: -2 (147%, zoomType 1) caps at 100%.
+    const wideApi = startEditor();
+    Object.assign(zoom, { m_nZoomValue: 147, m_nZoomType: 1, room: 147 });
+    configureWordReview(undefined, session.signal, 'xiaojian');
+    expect(wideApi.zoom).toHaveBeenCalledWith(100);
+    expect(zoom).toMatchObject({ m_nZoomValue: 100, m_nZoomType: 0 });
+    session.abort();
+
+    // Narrow container whose iframe booted off-screen at 1200px (stale m_nZoomValue 144, m_nZoomType 1) re-fits to 72%.
+    const narrowApi = startEditor();
+    Object.assign(zoom, { m_nZoomValue: 144, m_nZoomType: 1, room: 72 });
+    configureWordReview(undefined, session.signal, 'xiaojian');
+    expect(narrowApi.zoomFitToWidth).toHaveBeenCalledOnce();
+    expect(zoom).toMatchObject({ m_nZoomValue: 72, m_nZoomType: 1 });
   });
 
   it('stays as the lawyer set it', () => {
@@ -210,5 +227,31 @@ describe('the size of the sheet', () => {
     resize(60);
     resize(150);
     expect(zoom.m_nZoomValue).toBe(125);
+  });
+});
+
+describe('office:scroll-top', () => {
+  it('moves the caret to document start, updates interface state, and scrolls vertically to 0', async () => {
+    const api = startEditor();
+    const moveStart = vi.fn();
+    const updateUi = vi.fn();
+    const scrollToY = vi.fn();
+    const onScroll = vi.fn();
+    Object.assign(api.WordControl.m_oLogicDocument, {
+      MoveCursorToStartPos: moveStart,
+      Document_UpdateInterfaceState: updateUi,
+    });
+    Object.assign(api.WordControl, {
+      m_oScrollVerApi: { scrollToY },
+      OnScroll: onScroll,
+    });
+    const post = vi.fn();
+    setOfficePoster(post);
+    await handleOfficeMessage('office:scroll-top', {}, 'top-1');
+    expect(moveStart).toHaveBeenCalledWith(false);
+    expect(updateUi).toHaveBeenCalledOnce();
+    expect(scrollToY).toHaveBeenCalledWith(0, false);
+    expect(onScroll).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith('office:result', { ok: true }, 'top-1');
   });
 });

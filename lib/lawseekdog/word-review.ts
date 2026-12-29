@@ -64,13 +64,49 @@ function reviewInk(win: WordWindow, signal: AbortSignal) {
 }
 
 /**
- * Keep the A4 sheet fitted to the editor viewport width across both narrow and wide containers,
- * yielding immediately if the lawyer manually picks a fixed zoom level.
+ * Beside the findings there is often less room than a sheet needs: fit the A4 page to the viewport width when narrow
+ * (< 100%), and cap at 100% when wide so the page never blows up past actual size. Yields immediately once the lawyer
+ * manually picks a custom zoom level.
  */
-function fitSheet(api: WordApi) {
+function fitSheet(win: Window, api: WordApi, signal: AbortSignal) {
   const control = api.WordControl;
-  if (!control || !api.zoomFitToWidth) return;
-  if (control.m_nZoomType !== 1) api.zoomFitToWidth();
+  if (!control?.calculate_zoom_FitToWidth || !api.zoomFitToWidth || !api.zoom) return;
+  let set = control.m_nZoomValue;
+  let narrow = false;
+  let initialized = false;
+  const stop = new AbortController();
+  signal.addEventListener('abort', () => stop.abort(), { once: true });
+  const fit = () => {
+    const room = control.calculate_zoom_FitToWidth!();
+    if (!(room > 0)) return;
+    if (room < 100) {
+      if (control.m_nZoomType !== 1 || Math.abs((control.m_nZoomValue ?? 0) - room) >= 2) {
+        api.zoomFitToWidth!();
+      }
+      narrow = true;
+    } else if (narrow || !initialized || control.m_nZoomType === 1) {
+      if (control.m_nZoomType !== 0 || control.m_nZoomValue !== 100) {
+        api.zoom!(100);
+      }
+      narrow = false;
+    }
+    initialized = true;
+    set = control.m_nZoomValue;
+  };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  win.addEventListener(
+    'resize',
+    () => {
+      // Following the width (type 1) the editor changes the zoom itself on every resize.
+      if (narrow ? control.m_nZoomType !== 1 : control.m_nZoomValue !== set) return stop.abort();
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        if (!stop.signal.aborted) fit();
+      }, 120);
+    },
+    { signal: stop.signal },
+  );
+  fit();
 }
 
 /** Opt-in Word review session. Do not change the file's global tracking setting. */
@@ -107,7 +143,7 @@ export function configureWordReview(name: unknown, signal: AbortSignal, assistan
     api.asc_SetLocalTrackRevisions(true);
     api.asc_SetDisplayModeInReview(win.Asc.c_oAscDisplayModeInReview.Edit);
     reviewInk(win, signal);
-    fitSheet(api);
+    fitSheet(win as unknown as Window, api, signal);
     configured = signal;
   }
   if (typeof name === 'string' && name.trim() !== user.get_FullName()) {

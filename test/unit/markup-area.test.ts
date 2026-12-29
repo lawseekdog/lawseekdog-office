@@ -45,11 +45,13 @@ describe('markup card layout strictly outside the A4 page', () => {
 /** Mirrors OnlyOffice WordControl's horizontal scroll, sizing and page-placement loop. */
 function openView(width: number, zoom: number) {
   const page = { width_mm: 210, margin_left: 25, margin_right: 185, drawingPage: { left: 0, right: 0 } };
+  let horToggles = 0;
   const control = {
     m_nZoomValue: zoom,
     m_dDocumentWidth: Math.round((210 * PX * zoom) / 100) + 40,
     m_dScrollX: 0,
     m_dScrollX_max: 0,
+    m_dScrollY: 0,
     m_bIsHorScrollVisible: false,
     m_oEditor: { HtmlElement: { width } },
     m_oDrawingDocument: { m_arrPages: [page], m_lDrawingFirst: 0, m_lDrawingEnd: 0 },
@@ -69,6 +71,7 @@ function openView(width: number, zoom: number) {
       const prev = this.m_bIsHorScrollVisible;
       this.m_bIsHorScrollVisible = this.m_dDocumentWidth > width;
       if (this.m_bIsHorScrollVisible !== prev) {
+        horToggles += 1;
         this.m_dScrollX = 0;
         this.UpdateScrolls();
         this.OnScroll();
@@ -95,7 +98,7 @@ function openView(width: number, zoom: number) {
   const area = installMarkupArea(window, control as unknown as MarkupControl, onLayout)!;
   control.CalculateDocumentSize();
   const centred = () => Math.abs(page.drawingPage.left + page.drawingPage.right - width) < 3;
-  return { control, area, onLayout, page: page.drawingPage, centred };
+  return { control, area, onLayout, page: page.drawingPage, centred, getHorToggles: () => horToggles };
 }
 
 describe('a document view whose markup card opens, scrolls and closes', () => {
@@ -161,5 +164,66 @@ describe('a document view whose markup card opens, scrolls and closes', () => {
     vi.runAllTimers();
     expect(view.control.m_dDocumentWidth).toBe(docWidth);
     expect(view.control.m_bIsHorScrollVisible).toBe(true);
+  });
+
+  it('defers horizontal scrollbar toggling while vertically scrolling past a tracked-change card', () => {
+    const view = openView(640, 75);
+    view.area.open();
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+    const togglesAfterOpen = view.getHorToggles();
+
+    // Simulate continuous vertical scroll passing out of and back into the selected change.
+    for (let step = 1; step <= 10; step += 1) {
+      view.control.m_dScrollY = step * 80;
+      view.control.OnScroll();
+      if (step === 2) view.area.close();
+      vi.advanceTimersByTime(80);
+    }
+    // Zero horizontal-scrollbar flips while the user is still scrolling vertically.
+    expect(view.getHorToggles()).toBe(togglesAfterOpen);
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+
+    // Scrolling back into view cancels the pending close cleanly with zero scrollbar flips.
+    view.area.open();
+    vi.advanceTimersByTime(500);
+    expect(view.getHorToggles()).toBe(togglesAfterOpen);
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+
+    // Scrolling away and resting eventually restores the natural width once scrolling settles.
+    for (let step = 1; step <= 4; step += 1) {
+      view.control.m_dScrollY = 900 + step * 80;
+      view.control.OnScroll();
+      if (step === 1) view.area.close();
+      vi.advanceTimersByTime(60);
+    }
+    expect(view.getHorToggles()).toBe(togglesAfterOpen);
+    vi.advanceTimersByTime(400);
+    expect(view.control.m_bIsHorScrollVisible).toBe(false);
+    expect(view.getHorToggles()).toBe(togglesAfterOpen + 1);
+  });
+
+  it('defers opening horizontal scroll during active vertical scroll and flushes immediately on reveal', () => {
+    const view = openView(640, 75);
+    const initialToggles = view.getHorToggles();
+
+    // Start an active vertical scroll gesture.
+    view.control.m_dScrollY = 120;
+    view.control.OnScroll();
+    vi.advanceTimersByTime(40);
+    view.control.m_dScrollY = 240;
+    view.control.OnScroll();
+
+    // Popover enters view mid-scroll: card still gets placed outside A4 without toggling the scrollbar mid-scroll.
+    const card = view.area.open()!;
+    expect(card.left).toBeGreaterThan(view.page.right);
+    expect(view.getHorToggles()).toBe(initialToggles);
+    expect(view.control.m_bIsHorScrollVisible).toBe(false);
+
+    // Focusing an input calls reveal(), which flushes width expansion immediately and scrolls horizontally to the card.
+    view.area.reveal();
+    expect(view.control.m_bIsHorScrollVisible).toBe(true);
+    expect(view.control.m_dScrollX).toBeGreaterThan(0);
+
+    vi.advanceTimersByTime(500);
   });
 });

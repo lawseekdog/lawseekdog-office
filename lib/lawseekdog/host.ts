@@ -32,6 +32,7 @@ import {
 import { asHostTheme, setHostTheme } from '../editor-theme';
 import { captureSavePoint, commitSavePoint } from '../onlyoffice/save-point';
 import { markDocumentSaved } from '../unsaved-guard';
+import { requireEditorContext } from '../agent-plugin/editor-bridge';
 
 type Post = (type: string, payload: Record<string, unknown>, id?: string) => void;
 
@@ -188,6 +189,28 @@ export async function handleOfficeMessage(type: string, payload: Record<string, 
         const marked = commitSavePoint(captureSavePoint());
         if (marked) markDocumentSaved();
         reply({ ok: true, marked });
+        return;
+      }
+      case 'office:scroll-top': {
+        // Returns the caret to offset 0 of the first paragraph and scrolls to the top of page 1 without selecting text,
+        // clearing any revision popover opened during background prepare() writes.
+        const control = (
+          requireEditorContext().api as {
+            WordControl?: {
+              m_oLogicDocument?: {
+                MoveCursorToStartPos?: (select: boolean) => void;
+                Document_UpdateInterfaceState?: () => void;
+              };
+              m_oScrollVerApi?: { scrollToY?: (y: number, silent: boolean) => void };
+              OnScroll?: () => void;
+            };
+          }
+        ).WordControl;
+        control?.m_oLogicDocument?.MoveCursorToStartPos?.(false);
+        control?.m_oLogicDocument?.Document_UpdateInterfaceState?.();
+        control?.m_oScrollVerApi?.scrollToY?.(0, false);
+        control?.OnScroll?.();
+        reply({ ok: true });
         return;
       }
       default:
