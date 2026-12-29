@@ -42,6 +42,8 @@ export interface RailChangeLike {
   get_UserId?: () => string | null;
   GetDateTime?: () => number;
   get_DateTime?: () => number;
+  GetStartPos?: () => unknown;
+  GetEndPos?: () => unknown;
   GetValue?: () => unknown;
   get_Value?: () => unknown;
   GetText?: () => string;
@@ -185,13 +187,108 @@ interface SelectionBoundPoint {
   readonly Page: number;
 }
 
-interface RailParagraphLike {
+interface RailParaPageLike {
+  readonly X?: number;
+  readonly Y?: number;
+  readonly XLimit?: number;
+}
+
+interface RailParaLineLike {
+  readonly Top?: number;
+  readonly Bottom?: number;
+  readonly X?: number;
+}
+
+export interface RailParagraphLike {
+  IsRecalculated?: () => boolean;
+  Pages?: RailParaPageLike[];
+  Lines?: RailParaLineLike[];
+  GetAbsolutePage?: (localPage: number) => number;
+  Get_ParaPosByContentPos?: (pos: unknown) => { readonly Page: number; readonly Line: number } | null;
   GetSelectionBounds?: () => {
     Start?: SelectionBoundPoint | null;
     End?: SelectionBoundPoint | null;
   } | null;
   Get_ParentTextTransform?: () => { TransformPointY?: (x: number, y: number) => number } | null;
   GetInternalText?: () => string;
+}
+
+export interface RailLogicDocumentLike {
+  Get_PageLimits?: (absPage: number) => { readonly XLimit?: number } | null;
+  TrackRevisionsManager?: {
+    SelectedChanges?: unknown[];
+    Get_AllChanges?: () => Record<string, RailChangeLike[]>;
+  };
+  Document_UpdateInterfaceState?: () => void;
+}
+
+/**
+ * Resolves a tracked change's exact `(xMm, yMm, page)` anchor in ONLYOFFICE document coordinates.
+ * Prefers `Get_ParaPosByContentPos(change.GetEndPos())` + `Pages`/`Lines` (which works for unselected paragraphs across
+ * all pages), falling back to `Pages[0]` and finally `GetSelectionBounds()` when layout tables are unavailable.
+ */
+export function resolveChangeAnchorMm(
+  change: RailChangeLike,
+  para: RailParagraphLike | undefined,
+  logic?: RailLogicDocumentLike,
+): { readonly xMm: number; readonly yMm: number; readonly page: number } | null {
+  if (!para) return null;
+  const applyTransform = (xMm: number, yMmRaw: number): number => {
+    const transform = para.Get_ParentTextTransform?.();
+    return transform && typeof transform.TransformPointY === 'function'
+      ? transform.TransformPointY(xMm, yMmRaw)
+      : yMmRaw;
+  };
+
+  if (Array.isArray(para.Pages) && para.Pages.length > 0 && para.IsRecalculated?.() !== false) {
+    let localPage = 0;
+    let lineIdx = 0;
+    const contentPos = change.GetEndPos?.() ?? change.GetStartPos?.();
+    if (contentPos && typeof para.Get_ParaPosByContentPos === 'function') {
+      try {
+        const pos = para.Get_ParaPosByContentPos(contentPos);
+        if (pos && Number.isFinite(pos.Page) && pos.Page >= 0 && pos.Page < para.Pages.length) {
+          localPage = pos.Page;
+        }
+        if (pos && Number.isFinite(pos.Line) && pos.Line >= 0) {
+          lineIdx = pos.Line;
+        }
+      } catch {
+        /* fall back to paragraph start */
+      }
+    }
+    const pageEntry = para.Pages[localPage];
+    const lineEntry = Array.isArray(para.Lines) ? (para.Lines[lineIdx] ?? para.Lines[0]) : undefined;
+    if (pageEntry && typeof pageEntry.Y === 'number' && Number.isFinite(pageEntry.Y)) {
+      const absPage = typeof para.GetAbsolutePage === 'function' ? para.GetAbsolutePage(localPage) : localPage;
+      if (Number.isFinite(absPage)) {
+        const top = typeof lineEntry?.Top === 'number' && Number.isFinite(lineEntry.Top) ? lineEntry.Top : 0;
+        const bottom =
+          typeof lineEntry?.Bottom === 'number' && Number.isFinite(lineEntry.Bottom) && lineEntry.Bottom > top
+            ? lineEntry.Bottom
+            : top;
+        const yMmRaw = pageEntry.Y + (top + bottom) / 2;
+        const limitX = logic?.Get_PageLimits?.(absPage)?.XLimit;
+        const xMm =
+          typeof limitX === 'number' && Number.isFinite(limitX)
+            ? limitX
+            : typeof pageEntry.XLimit === 'number' && Number.isFinite(pageEntry.XLimit)
+              ? pageEntry.XLimit
+              : typeof pageEntry.X === 'number' && Number.isFinite(pageEntry.X)
+                ? pageEntry.X
+                : 0;
+        return { xMm, yMm: applyTransform(xMm, yMmRaw), page: absPage };
+      }
+    }
+    return null;
+  }
+
+  const bounds = para.GetSelectionBounds?.();
+  const end = bounds?.End ?? bounds?.Start;
+  if (!end || !Number.isFinite(end.X) || !Number.isFinite(end.Y) || !Number.isFinite(end.Page)) return null;
+  const xMm = end.X + (typeof end.W === 'number' && Number.isFinite(end.W) ? end.W : 0);
+  const yMmRaw = typeof end.H === 'number' && end.H > 0 ? end.Y + end.H / 2 : end.Y;
+  return { xMm, yMm: applyTransform(xMm, yMmRaw), page: end.Page };
 }
 
 interface RailSdkWindow {
@@ -208,13 +305,7 @@ interface RailSdkWindow {
           m_lDrawingEnd?: number;
           ConvertCoordsToCursorWR?: (x: number, y: number, page: number) => { X: number; Y: number } | null;
         };
-        m_oLogicDocument?: {
-          TrackRevisionsManager?: {
-            SelectedChanges?: unknown[];
-            Get_AllChanges?: () => Record<string, RailChangeLike[]>;
-          };
-          Document_UpdateInterfaceState?: () => void;
-        };
+        m_oLogicDocument?: RailLogicDocumentLike;
       };
     };
   };
@@ -300,8 +391,9 @@ export function installMarkupRail(win: Window, doc: Document, markup: MarkupArea
       NoMove: moveTypes?.NoMove ?? 0,
     };
     const normalized = normalizeRailChanges(allRaw, codes);
-    const firstPage = Math.max(0, (drawing.m_lDrawingFirst ?? 0) - 1);
-    const lastPage = Math.max(firstPage, (drawing.m_lDrawingEnd ?? firstPage) + 1);
+    const firstPage = Math.max(0, drawing.m_lDrawingFirst ?? 0);
+    const lastPage = Math.max(firstPage, drawing.m_lDrawingEnd ?? firstPage);
+    const logic = wc?.m_oLogicDocument;
     const selectedSet = new Set<unknown>(manager.SelectedChanges ?? []);
     const offsetX = sdkRect.left - viewerRect.left;
     const offsetY = sdkRect.top - viewerRect.top;
@@ -309,20 +401,13 @@ export function installMarkupRail(win: Window, doc: Document, markup: MarkupArea
     const out: RailItemInput[] = [];
     normalized.forEach((change, index) => {
       const para = changeParagraphOf(change) as RailParagraphLike | undefined;
-      const bounds = para?.GetSelectionBounds?.();
-      const end = bounds?.End ?? bounds?.Start;
-      if (!end || !Number.isFinite(end.X) || !Number.isFinite(end.Y) || !Number.isFinite(end.Page)) return;
-      if (end.Page < firstPage || end.Page > lastPage) return;
+      const anchorMm = resolveChangeAnchorMm(change, para, logic);
+      if (!anchorMm || anchorMm.page < firstPage || anchorMm.page > lastPage) return;
 
-      const xMm = end.X + (typeof end.W === 'number' && Number.isFinite(end.W) ? end.W : 0);
-      const yMmRaw = typeof end.H === 'number' && end.H > 0 ? end.Y + end.H / 2 : end.Y;
-      const transform = para?.Get_ParentTextTransform?.();
-      const yMm =
-        transform && typeof transform.TransformPointY === 'function' ? transform.TransformPointY(xMm, yMmRaw) : yMmRaw;
-      const pt = drawing.ConvertCoordsToCursorWR!(xMm, yMm, end.Page);
+      const pt = drawing.ConvertCoordsToCursorWR!(anchorMm.xMm, anchorMm.yMm, anchorMm.page);
       if (!pt || !Number.isFinite(pt.X) || !Number.isFinite(pt.Y)) return;
       const anchorY = pt.Y + offsetY;
-      if (anchorY < -120 || anchorY > viewerRect.height + 120) return;
+      if (anchorY < -24 || anchorY > viewerRect.height + 24) return;
 
       const t = changeTypeOf(change);
       const kind: 'insert' | 'delete' = t === codes.TextRem || t === codes.ParaRem ? 'delete' : 'insert';
