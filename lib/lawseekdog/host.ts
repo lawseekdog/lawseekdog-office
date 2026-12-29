@@ -122,7 +122,7 @@ export async function handleOfficeMessage(type: string, payload: Record<string, 
         }
         const result =
           type === 'office:word-review'
-            ? configureWordReview(payload.reviewerName, signal, assistant.id)
+            ? configureWordReview(payload.reviewerName, signal, assistant.id, payload.reauthorFrom)
             : listRevisions(payload.offset, payload.limit);
         reply({ ok: true, ...result });
         return;
@@ -211,6 +211,18 @@ export async function handleOfficeMessage(type: string, payload: Record<string, 
         control?.m_oScrollVerApi?.scrollToY?.(0, false);
         control?.OnScroll?.();
         reply({ ok: true });
+        return;
+      }
+      case 'office:markup-rail': {
+        const frameWin = document.querySelector<HTMLIFrameElement>('iframe[name="frameEditor"]')?.contentWindow as
+          (Window & { __lsdMarkupRail?: { isEnabled(): boolean; setEnabled(next: boolean): boolean } }) | null;
+        const rail = frameWin?.__lsdMarkupRail;
+        if (!rail) {
+          reply({ ok: true, enabled: false });
+          return;
+        }
+        const enabled = typeof payload.enabled === 'boolean' ? rail.setEnabled(payload.enabled) : rail.isEnabled();
+        reply({ ok: true, enabled });
         return;
       }
       default:

@@ -21,6 +21,7 @@ import { runBuilder } from '../../lawseekdog/builder';
 import { COMPACT_ICONS } from '../compact-icons.generated';
 import { FONT_FACES } from '../font-faces.generated';
 import { installMarkupArea, type MarkupArea, type MarkupControl } from './markup-area';
+import { installMarkupRail, type MarkupRailController } from './markup-rail';
 import {
   connectorGeometry,
   installHiddenReviewParaMarksGuard,
@@ -702,6 +703,27 @@ body.lsd-compact .asc-window.lsw-beside .btn.normal { min-width: 0 !important; w
 body.lsd-compact .asc-window.lsw-beside .btn.normal + .btn.normal { margin-left: 6px !important; }
 body.lsd-compact .asc-window.lsw-offscreen { pointer-events: none !important; }
 #lsw-markup-connector { position: absolute; pointer-events: none; z-index: 9; overflow: hidden; display: none; }
+#lsw-markup-rail-svg { position: absolute; pointer-events: none; z-index: 9; overflow: hidden; display: none; }
+#lsw-markup-rail { position: absolute; pointer-events: none; z-index: 10; overflow: hidden; display: none; font-family: ${FONT_STACK}; }
+#lsw-markup-rail .lsw-rail-card { position: absolute; pointer-events: auto; background: var(--lsw-surface); border: 1px solid ${LINE}; border-left: 2.5px solid var(--lsw-rail-accent, ${LINE}); border-radius: 6px; padding: 7px 9px; box-shadow: 0 1px 4px rgba(15, 23, 42, 0.06); cursor: pointer; transition: border-color 120ms ease, box-shadow 120ms ease; color: ${INK}; box-sizing: border-box; }
+#lsw-markup-rail .lsw-rail-card:hover { box-shadow: 0 3px 10px rgba(15, 23, 42, 0.11); }
+#lsw-markup-rail .lsw-rail-card.is-active { border-color: rgba(37, 99, 235, 0.45); border-left-color: ${BLUE}; box-shadow: 0 4px 12px rgba(37, 99, 235, 0.14); }
+#lsw-markup-rail .lsw-rail-head { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+#lsw-markup-rail .lsw-rail-who { display: flex; align-items: center; gap: 6px; min-width: 0; }
+#lsw-markup-rail .lsw-rail-avatar { width: 18px; height: 18px; border-radius: 999px; background: rgba(13, 97, 242, 0.12); color: ${BLUE}; font-size: 10px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+#lsw-markup-rail .lsw-rail-meta { display: flex; align-items: baseline; gap: 5px; min-width: 0; }
+#lsw-markup-rail .lsw-rail-author { font-size: 11px; font-weight: 600; color: ${INK}; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 96px; }
+#lsw-markup-rail .lsw-rail-time { font-size: 10px; color: rgba(var(--lsw-fg), 0.45); white-space: nowrap; flex: 0 0 auto; }
+#lsw-markup-rail .lsw-rail-actions { display: inline-flex; align-items: center; gap: 2px; flex: 0 0 auto; }
+#lsw-markup-rail .lsw-rail-btn { width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: rgba(var(--lsw-fg), 0.56); font-size: 12px; line-height: 20px; padding: 0; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+#lsw-markup-rail .lsw-rail-btn:hover { background: var(--lsw-hover); }
+#lsw-markup-rail .lsw-rail-btn.is-accept:hover { color: #047857; background: rgba(4, 120, 87, 0.1); }
+#lsw-markup-rail .lsw-rail-btn.is-reject:hover { color: #b91c1c; background: rgba(185, 28, 28, 0.1); }
+#lsw-markup-rail .lsw-rail-btn:focus-visible { outline: 2px solid ${BLUE}; outline-offset: -1px; }
+#lsw-markup-rail .lsw-rail-body { font-size: 11.5px; line-height: 1.45; color: rgba(var(--lsw-fg), 0.78); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; word-break: break-all; }
+#lsw-markup-rail .lsw-rail-kind { font-weight: 600; color: var(--lsw-rail-accent, ${INK}); }
+body.lsd-compact.lsw-rail-active .asc-window.lsw-beside:not(:focus-within) { display: none !important; }
+body.lsd-compact.lsw-rail-active #lsw-markup-connector { display: none !important; }
 body.lsd-compact #id-popover { border-radius: 8px !important; border: 1px solid ${LINE} !important; box-shadow: 0 2px 12px 2px rgba(68, 73, 77, 0.16) !important; background: var(--lsw-surface) !important; font-family: ${FONT_STACK} !important; }
 body.lsd-compact #id-popover .arrow { display: none !important; }
 body.lsd-compact #id-popover textarea { border: 1px solid ${LINE} !important; border-radius: 4px !important; font: 12px/18px ${FONT_STACK} !important; color: ${INK} !important; padding: 6px 8px !important; box-shadow: none !important; }
@@ -3608,10 +3630,12 @@ export function installCompactChrome(win: Window): boolean {
   // horizontal scrolling brings it into view while clipping cleanly to the viewer bounds. Sheets and slides keep the
   // card inside the viewport so its buttons are not cut off.
   let markup: MarkupArea | undefined;
+  let markupRail: MarkupRailController | undefined;
   let reviewPolish: ReviewPopoverPolish | undefined;
   let placeOpenCard: (refreshAccent?: boolean) => void = () => {};
   let placeCardRaf = 0;
   const schedulePlaceOpenCard = () => {
+    markupRail?.refresh();
     if (placeCardRaf !== 0) return;
     placeCardRaf = win.requestAnimationFrame(() => {
       placeCardRaf = 0;
@@ -3982,7 +4006,11 @@ export function installCompactChrome(win: Window): boolean {
     installHiddenReviewParaMarksGuard(win);
     const view = (api() as { WordControl?: MarkupControl } | undefined)?.WordControl;
     markup = installMarkupArea(win, view, () => schedulePlaceOpenCard());
-    reviewPolish = installReviewPopoverPolish(win, () => placeOpenCard(true));
+    markupRail = installMarkupRail(win, doc, markup);
+    reviewPolish = installReviewPopoverPolish(win, () => {
+      placeOpenCard(true);
+      markupRail?.refresh();
+    });
   }
 
   // ---- zoom: Cmd/Ctrl with + - 0, Cmd/Ctrl + wheel (a trackpad pinch), and the desktop app's View menu ----------
