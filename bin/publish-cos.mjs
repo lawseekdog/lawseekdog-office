@@ -23,7 +23,7 @@
 import { createHash, createHmac } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
-import { gzipSync } from 'node:zlib';
+import { brotliCompressSync, constants as zlibConstants, gzipSync } from 'node:zlib';
 
 const argument = (name, fallback) => {
   const at = process.argv.indexOf(`--${name}`);
@@ -40,6 +40,7 @@ const dist = path.resolve(argument('dist', 'dist'));
 const embedOnly = process.argv.includes('--embed-only');
 const prune = process.argv.includes('--prune');
 const dryRun = process.argv.includes('--dry-run');
+const purgeCdn = !process.argv.includes('--no-purge-cdn');
 const siteTitle = argument('site-title', 'Document Engine');
 const hostUrl = argument('host-url', '').trim();
 const hostLabel = argument('host-label', '前往主应用').trim();
@@ -417,7 +418,11 @@ function plan() {
       } else {
         headers['Content-Type'] =
           key === 'editor' || key === 'history' ? TYPES['.html'] : (TYPES[ext] ?? 'application/octet-stream');
-        if (COMPRESSIBLE.has(ext) || key === 'editor' || key === 'history') encoding = 'gzip';
+        if ((key.startsWith('sdkjs/') || key.startsWith('web-apps/')) && (ext === '.js' || ext === '.css')) {
+          encoding = 'br-compress';
+        } else if (COMPRESSIBLE.has(ext) || key === 'editor' || key === 'history') {
+          encoding = 'gzip';
+        }
       }
       const entry = /(^|\/)(index|editor|history)(\.html)?$|^sw\.js$|\.html$/u.test(key);
       out.push({ key, file, headers, encoding, entry });
@@ -474,20 +479,52 @@ async function head(key) {
     `head:${key}`,
   );
   return response.ok
-    ? { sha256: response.headers.get('x-cos-meta-sha256'), contentType: response.headers.get('content-type') }
+    ? {
+        sha256: response.headers.get('x-cos-meta-sha256'),
+        contentType: response.headers.get('content-type'),
+        cacheControl: response.headers.get('cache-control'),
+        contentEncoding: response.headers.get('content-encoding'),
+      }
     : null;
 }
+
+const normalizeHeader = (value) =>
+  (value ?? '')
+    .split(',')
+    .map((part) => part.trim().toLowerCase())
+    .filter(Boolean)
+    .sort()
+    .join(',');
 
 async function put(object) {
   const source = object.content ?? readFileSync(object.file);
   const sha256 = createHash('sha256').update(source).digest('hex');
   const existing = await head(object.key);
-  if (existing?.sha256 === sha256 && existing?.contentType === object.headers['Content-Type']) {
+  const expectedEncoding =
+    object.encoding === 'br' || object.encoding === 'br-compress'
+      ? 'br'
+      : object.encoding === 'gzip'
+        ? 'gzip'
+        : null;
+  if (
+    existing?.sha256 === sha256 &&
+    existing?.contentType === object.headers['Content-Type'] &&
+    normalizeHeader(existing?.cacheControl) === normalizeHeader(object.headers['Cache-Control']) &&
+    (existing?.contentEncoding ?? null) === expectedEncoding
+  ) {
     return { skipped: true, bytes: 0 };
   }
   let body = source;
   const headers = { ...object.headers, 'x-cos-meta-sha256': sha256 };
-  if (object.encoding === 'gzip') {
+  if (object.encoding === 'br-compress') {
+    const compressed = brotliCompressSync(source, {
+      params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 6 },
+    });
+    if (compressed.length < source.length * 0.95) {
+      body = compressed;
+      headers['Content-Encoding'] = 'br';
+    }
+  } else if (object.encoding === 'gzip') {
     const zipped = gzipSync(source, { level: 9 });
     // Only when it pays: a store of already-compressed bytes (png, fonts that do not shrink) stays as it is.
     if (zipped.length < source.length * 0.95) {
@@ -496,6 +533,14 @@ async function put(object) {
     }
   } else if (object.encoding === 'br') {
     headers['Content-Encoding'] = 'br';
+  }
+  if (
+    existing?.sha256 === sha256 &&
+    existing?.contentType === headers['Content-Type'] &&
+    normalizeHeader(existing?.cacheControl) === normalizeHeader(headers['Cache-Control']) &&
+    (existing?.contentEncoding ?? null) === (headers['Content-Encoding'] ?? null)
+  ) {
+    return { skipped: true, bytes: 0 };
   }
   const objectPath = `/${encodeURI(object.key)}`;
   const response = await request(
@@ -585,9 +630,60 @@ if (dryRun) {
   }
   process.exit(0);
 }
+async function purgeCdnUrls(keys) {
+  const targets = [...new Set(keys)].filter((key) => key.startsWith('sdkjs/') || key.startsWith('web-apps/'));
+  if (!purgeCdn || !targets.length || !/^https:\/\/[^/]+$/iu.test(origin)) return;
+  const cdnHost = 'cdn.tencentcloudapi.com';
+  const service = 'cdn';
+  const action = 'PurgeUrlsCache';
+  const version = '2018-06-06';
+  const taskIds = [];
+  for (let i = 0; i < targets.length; i += 100) {
+    const urls = targets.slice(i, i + 100).map((key) => `${origin}/${encodeURI(key)}`);
+    const payload = JSON.stringify({ Urls: urls });
+    const ts = Math.floor(Date.now() / 1000);
+    const date = new Date(ts * 1000).toISOString().slice(0, 10);
+    const ct = 'application/json; charset=utf-8';
+    const canonicalHeaders = `content-type:${ct}\nhost:${cdnHost}\nx-tc-action:${action.toLowerCase()}\n`;
+    const signedHeaders = 'content-type;host;x-tc-action';
+    const hashedPayload = createHash('sha256').update(payload).digest('hex');
+    const canonicalRequest = `POST\n/\n\n${canonicalHeaders}\n${signedHeaders}\n${hashedPayload}`;
+    const scope = `${date}/${service}/tc3_request`;
+    const stringToSign = `TC3-HMAC-SHA256\n${ts}\n${scope}\n${createHash('sha256').update(canonicalRequest).digest('hex')}`;
+    const sign = (key, msg) => createHmac('sha256', key).update(msg).digest();
+    const sig = createHmac('sha256', sign(sign(sign(`TC3${secretKey}`, date), service), 'tc3_request'))
+      .update(stringToSign)
+      .digest('hex');
+    const authorization = `TC3-HMAC-SHA256 Credential=${secretId}/${scope}, SignedHeaders=${signedHeaders}, Signature=${sig}`;
+    const response = await request(
+      `https://${cdnHost}/`,
+      {
+        method: 'POST',
+        headers: {
+          Authorization: authorization,
+          'Content-Type': ct,
+          Host: cdnHost,
+          'X-TC-Action': action,
+          'X-TC-Timestamp': String(ts),
+          'X-TC-Version': version,
+        },
+        body: payload,
+      },
+      `cdn_purge:${i}`,
+    );
+    const json = await response.json();
+    if (!response.ok || json?.Response?.Error) {
+      throw new Error(`publish_cos_cdn_purge_failed:${JSON.stringify(json?.Response?.Error ?? response.status)}`);
+    }
+    if (json?.Response?.TaskId) taskIds.push(json.Response.TaskId);
+  }
+  console.log(`publish_cos cdn_purged=${targets.length} tasks=${taskIds.join(',')}`);
+}
+
 let uploaded = 0;
 let skipped = 0;
 let bytes = 0;
+const mutatedKeys = [];
 const queue = objects.filter((o) => !o.entry);
 const run = async () => {
   for (let o = queue.shift(); o; o = queue.shift()) {
@@ -596,6 +692,7 @@ const run = async () => {
     else {
       uploaded += 1;
       bytes += result.bytes;
+      mutatedKeys.push(o.key);
     }
     if ((uploaded + skipped) % 200 === 0)
       console.log(
@@ -610,6 +707,7 @@ for (const o of objects.filter((x) => x.entry)) {
   else {
     uploaded += 1;
     bytes += result.bytes;
+    mutatedKeys.push(o.key);
   }
 }
 console.log(`publish_cos uploaded=${uploaded} skipped=${skipped} MB=${(bytes / 1048576).toFixed(1)}`);
@@ -623,11 +721,14 @@ if (prune) {
     for (let key = delQueue.shift(); key; key = delQueue.shift()) {
       await removeObject(key);
       deleted += 1;
+      mutatedKeys.push(key);
     }
   };
   await Promise.all(Array.from({ length: 8 }, delWorker));
   console.log(`publish_cos pruned=${deleted}`);
 }
+
+await purgeCdnUrls(mutatedKeys);
 
 // Read the entry back through the public origin.
 const check = await fetch(`${origin}/editor?embed=1`, { headers: { 'Cache-Control': 'no-cache' } });

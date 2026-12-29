@@ -190,6 +190,14 @@ describe('embed-api', () => {
       );
       expect(mockLoadEditorApi).toHaveBeenCalled();
     });
+
+    it('defaults embed prefetch to docx only and respects explicit prefetch query overrides', async () => {
+      const { resolveEmbedPrefetchKinds } = await import('../../lib/embed-api');
+      expect(resolveEmbedPrefetchKinds('?embed=1')).toEqual(['docx']);
+      expect(resolveEmbedPrefetchKinds('?embed=1&prefetch=none')).toEqual([]);
+      expect(resolveEmbedPrefetchKinds('?embed=1&prefetch=docx,xlsx,docx,invalid')).toEqual(['docx', 'xlsx']);
+      expect(resolveEmbedPrefetchKinds('?embed=1&prefetch=pptx')).toEqual(['pptx']);
+    });
   });
 
   describe('message handling', () => {

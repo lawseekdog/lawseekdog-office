@@ -7,7 +7,7 @@ import { beginDocumentOpen, commitDocumentOpen, isMountedDocumentOpen } from './
 import { getDocmentObj, setDocmentObj } from '@ranuts/shared/store';
 import { handleDocumentOperation, loadEditorApi } from './converter';
 import { openDocumentFromUrl } from './document';
-import { prefetchEditorAssets } from './prefetch';
+import { prefetchEditorAssets, type EditorKind } from './prefetch';
 import { getReadonlyMode, requestSaveDocument, setReadonlyMode } from './onlyoffice-editor';
 import { captureSavePoint, commitSavePoint } from './onlyoffice/save-point';
 import { hasUnsavedChanges, markDocumentSaved, onUnsavedChangesChange } from './unsaved-guard';
@@ -352,6 +352,26 @@ async function handleMessage(event: MessageEvent): Promise<void> {
   }
 }
 
+const VALID_PREFETCH_KINDS = new Set<EditorKind>(['docx', 'xlsx', 'pptx']);
+
+/**
+ * Resolves which editor bundles an embedded frame should prefetch on idle boot.
+ * Defaults to `['docx']` so opening a Word document (e.g. contract review) does not saturate HTTP/2 bandwidth with
+ * ~7.5 MB of unused spreadsheet/presentation SDKs; callers can override via `?prefetch=docx,xlsx` or `?prefetch=none`.
+ */
+export function resolveEmbedPrefetchKinds(search: string): EditorKind[] {
+  const raw = new URLSearchParams(search).get('prefetch');
+  if (raw === null) return ['docx'];
+  const trimmed = raw.trim().toLowerCase();
+  if (!trimmed || trimmed === 'none' || trimmed === 'off' || trimmed === '0') return [];
+  const kinds: EditorKind[] = [];
+  for (const token of trimmed.split(',')) {
+    const kind = token.trim() as EditorKind;
+    if (VALID_PREFETCH_KINDS.has(kind) && !kinds.includes(kind)) kinds.push(kind);
+  }
+  return kinds;
+}
+
 export function initEmbedApi(): void {
   if (initialized) {
     return;
@@ -387,8 +407,8 @@ export function initEmbedApi(): void {
   onPageLoad(() => {
     postToParent('document:ready');
     // A host keeps one engine frame warm and opens files into it: fetch the editor loader and
-    // the Word, Excel and PowerPoint bundles while the frame idles, so the first open does not download them.
+    // the requested bundle(s) (defaulting to Word only) without competing for bandwidth with unused suites.
     void loadEditorApi().catch(() => {});
-    for (const kind of ['docx', 'xlsx', 'pptx'] as const) prefetchEditorAssets(kind);
+    for (const kind of resolveEmbedPrefetchKinds(window.location.search)) prefetchEditorAssets(kind);
   });
 }

@@ -76,6 +76,10 @@ fi
 export BUILD_REVISION
 VITE_OFFICE_SOURCE_REVISION="$BUILD_REVISION" pnpm vite build $VITE_MODE_ARGS
 
+# Inline tiny blocking shell assets (theme-presentation.js, app-tokens.css) into dist/editor.html
+# before stamping CSP so editor-csp.mjs hashes the exact final inline bootstrap script bytes.
+node bin/inline-editor-shell.mjs "$DIST_DIR"
+
 # Hash exact inline bootstrap bytes after Vite transforms the editor entry.
 # The meta policy travels with the cached shell on every static host.
 node bin/editor-csp.mjs "$DIST_DIR"
