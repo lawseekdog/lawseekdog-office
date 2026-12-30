@@ -190,8 +190,9 @@ export const docHelpers = (Api: BuilderApi) => {
   /**
    * Word-level diff of two texts (Myers over `segmentWords` segments after trimming the common head and tail). Returns the
    * changed stretches in OLD-text character offsets, in order: delete old[start, end) and insert `insert` there. Neighbouring
-   * changes separated by at most one character of unchanged text (a space, a punctuation mark, a particle) are merged into one,
-   * so a rewrite reads as a few revisions rather than confetti.
+   * changes separated by a short unchanged bridge (semantic clean-up matching `OoxmlRedlineXmlOps.withoutFragments`) are merged
+   * iteratively without swallowing an intact multi-word sentence, so rewritten clauses produce coherent tracked changes instead
+   * of fragmented 1–4 character deletion balloons.
    */
   const wordDiff = (oldText: string, newText: string) => {
     const a = segmentWords(oldText);
@@ -277,12 +278,22 @@ export const docHelpers = (Api: BuilderApi) => {
       }
     }
     const merged: { start: number; end: number; insert: string }[] = [];
+    const weight = (h: { start: number; end: number; insert: string }) => Math.max(h.end - h.start, h.insert.length);
     for (const h of hunks) {
-      const last = merged[merged.length - 1];
-      if (last && h.start - last.end <= 1) {
-        last.insert += oldText.slice(last.end, h.start) + h.insert;
-        last.end = h.end;
-      } else merged.push({ ...h });
+      merged.push({ ...h });
+      while (merged.length >= 2) {
+        const after = merged[merged.length - 1];
+        const before = merged[merged.length - 2];
+        const gap = after.start - before.end;
+        const kept = oldText.slice(before.end, after.start);
+        // Never swallow an intact multi-word sentence separated by terminal punctuation.
+        const crossesSentence = gap >= 8 && /[。！？\r\n]/u.test(kept);
+        const semanticBridge = !crossesSentence && gap <= weight(before) && gap <= weight(after);
+        if (gap > 1 && !semanticBridge) break;
+        before.insert += kept + after.insert;
+        before.end = after.end;
+        merged.pop();
+      }
     }
     return merged;
   };
