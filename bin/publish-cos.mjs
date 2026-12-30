@@ -4,7 +4,7 @@
 //
 //   TENCENTCLOUD_SECRET_ID=… TENCENTCLOUD_SECRET_KEY=… node bin/publish-cos.mjs \
 //     --bucket my-office-bucket-<APPID> --region ap-guangzhou --origin https://office.example.com \
-//     [--dist dist] [--embed-only] [--site-title "Document Engine"] [--host-url https://app.example.com] \
+//     [--dist dist] [--embed-only --embed-origins "https://*.example.com"] [--site-title "Document Engine"] [--host-url https://app.example.com] \
 //     [--source-url https://github.com/lawseekdog/lawseekdog-office] [--prune] [--dry-run]
 //
 // COS serves an object as it is stored, so what a host (Cloudflare Pages, _headers) would do per request is done here per
@@ -16,6 +16,8 @@
 //   - `editor` (no extension) holds editor.html, the address the embedding host opens (`<origin>/editor?embed=1…`).
 //   - With `--embed-only`, upstream marketing/SEO pages are omitted, `index.html` is replaced with a minimal 200 OK
 //     embedded-engine license notice (keeping Service Worker `./` precaching intact), and `robots.txt` disallows crawling.
+//     `--embed-origins` states the VITE_ALLOWED_EMBED_ORIGINS the build must have been made with: a build without it
+//     answers any page that embeds it, and nothing else shows the difference.
 //   - With `--prune`, stale non-hashed objects no longer in the publish plan are deleted from the bucket after entry
 //     points finish uploading (`assets/*` hashed bundles are never pruned so open tabs keep working).
 // Every object records the sha256 of its source bytes (x-cos-meta-sha256); a re-run uploads only what changed. Entry
@@ -38,6 +40,7 @@ const region = argument('region');
 const origin = argument('origin').replace(/\/+$/u, '');
 const dist = path.resolve(argument('dist', 'dist'));
 const embedOnly = process.argv.includes('--embed-only');
+const embedOrigins = embedOnly ? argument('embed-origins').trim() : '';
 const prune = process.argv.includes('--prune');
 const dryRun = process.argv.includes('--dry-run');
 const purgeCdn = !process.argv.includes('--no-purge-cdn');
@@ -605,6 +608,10 @@ if (embedOnly) {
   for (const key of EMBED_EDITOR_CATALOGS) {
     if (!plannedKeys.has(key)) throw new Error(`publish_cos_missing_editor_catalog:${key}`);
   }
+  const built = objects.some(
+    ({ key, file }) => /^assets\/.+\.js$/u.test(key) && readFileSync(file, 'utf8').includes(embedOrigins),
+  );
+  if (!embedOrigins || !built) throw new Error(`publish_cos_embed_origins_not_built:${embedOrigins}`);
 }
 console.log(
   `publish_cos bucket=${bucket} objects=${objects.length} excluded=${excluded} embedOnly=${embedOnly} prune=${prune} origin=${origin}${dryRun ? ' (dry run)' : ''}`,
