@@ -8,7 +8,7 @@ import { getDocmentObj, setDocmentObj } from '@ranuts/shared/store';
 import { handleDocumentOperation, loadEditorApi } from './converter';
 import { openDocumentFromUrl } from './document';
 import { prefetchEditorAssets, type EditorKind } from './prefetch';
-import { getReadonlyMode, requestSaveDocument, setReadonlyMode } from './onlyoffice-editor';
+import { getReadonlyMode, requestSaveDocument, setHostEmbedUser, setReadonlyMode } from './onlyoffice-editor';
 import { captureSavePoint, commitSavePoint } from './onlyoffice/save-point';
 import { hasUnsavedChanges, markDocumentSaved, onUnsavedChangesChange } from './unsaved-guard';
 import { onPageLoad } from './page-load';
@@ -230,6 +230,9 @@ async function openFile(file: File, readonly = false): Promise<void> {
 
 async function handleOpen(payload: Record<string, any>): Promise<void> {
   const readonly = Boolean(payload.readonly);
+  if (typeof payload.userName === 'string' || payload.userName === null) {
+    setHostEmbedUser(payload.userName);
+  }
 
   if (payload.url) {
     await openDocumentFromUrl(String(payload.url), payload.fileName, {
