@@ -201,9 +201,21 @@ Section 5(a) -- prominent notice of changes made in this fork
   * lib/onlyoffice/guards/resize-observer-noise.ts -- added Guard 20 to prevent
     harmless browser ResizeObserver loop notifications from triggering vendor
     error dialogs when an embedding host resizes the editor pane.
-  * lib/embed-api.ts, lib/editor-theme.ts -- wired the `office:*` host bridge,
-    host theme synchronization (`?theme=light|dark`), and host origin
-    allowlisting for embedded deployments.
+  * lib/embed-api.ts, lib/editor-theme.ts, lib/onlyoffice-editor.ts -- wired
+    the `office:*` host bridge, host theme synchronization (`?theme=light|dark`),
+    postMessage author identity (`office:user`) so names stay out of URLs,
+    default `docx`-only embed prefetch, and host origin allowlisting for
+    embedded deployments. Modified 2026-12-30.
+  * lib/lawseekdog/word-review.ts, lib/lawseekdog/host.ts,
+    lib/lawseekdog/tools/doc.ts, lib/onlyoffice/guards/compact-chrome.ts --
+    added Word review mode with right-margin all-markup balloon rail, live
+    reviewer re-authoring, `doc_batch` write tool, `office:mark-clean`,
+    `office:scroll-top`, `office:markup-rail`, and scroll/resize jank fixes.
+    Modified 2026-12-28 - 2026-12-30.
+  * bin/inline-editor-shell.mjs, bin/editor-csp.mjs, bin/publish-cos.mjs --
+    inlined tiny shell bootstrap assets into `editor.html` with strict self-only
+    CSP hashing and added Tencent COS / CDN publishing with automatic URL cache
+    purging and proxy-compatible gzip encoding. Modified 2026-12-29 - 2026-12-30.
   * public/fonts/282, public/fonts/283, public/sdkjs/common/AllFonts.js --
     added GBK / U+4E00-9FA5 common-repertoire subsets of Noto Sans SC
     (SIL Open Font License 1.1) for faster CJK document loading.

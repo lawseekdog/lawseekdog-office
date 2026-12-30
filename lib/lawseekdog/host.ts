@@ -30,6 +30,7 @@ import {
   waitForDocumentContentReady,
 } from '../onlyoffice/open-state';
 import { asHostTheme, setHostTheme } from '../editor-theme';
+import { setHostEmbedUser } from '../onlyoffice-editor';
 import { captureSavePoint, commitSavePoint } from '../onlyoffice/save-point';
 import { markDocumentSaved } from '../unsaved-guard';
 import { requireEditorContext } from '../agent-plugin/editor-bridge';
@@ -181,6 +182,16 @@ export async function handleOfficeMessage(type: string, payload: Record<string, 
         }
         setHostTheme(theme);
         reply({ ok: true, theme });
+        return;
+      }
+      case 'office:user': {
+        const raw = payload.name;
+        if (raw !== undefined && raw !== null && typeof raw !== 'string') {
+          reply({ ok: false, code: 'BAD_ARGUMENT', message: 'name must be a string or null' });
+          return;
+        }
+        const user = setHostEmbedUser(raw);
+        reply({ ok: true, user });
         return;
       }
       case 'office:mark-clean': {

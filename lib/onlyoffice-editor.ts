@@ -368,8 +368,24 @@ function embedUiCustomization(): Record<string, unknown> {
   };
 }
 
-function embedUser(): { id: string; name: string } {
-  const name = isEmbedMode() ? embedParams().get('userName')?.trim() : '';
+let hostUserOverride = false;
+let hostUserName: string | undefined;
+
+/** Sets or clears the embedded editor's revision/comment author via postMessage so real names stay out of URLs. */
+export function setHostEmbedUser(name: string | null | undefined): { id: string; name: string } {
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  hostUserOverride = true;
+  hostUserName = trimmed ? trimmed.slice(0, 64) : undefined;
+  return embedUser();
+}
+
+export function resetHostEmbedUserForTests(): void {
+  hostUserOverride = false;
+  hostUserName = undefined;
+}
+
+export function embedUser(): { id: string; name: string } {
+  const name = isEmbedMode() ? (hostUserOverride ? hostUserName : embedParams().get('userName')?.trim()) : '';
   return name ? { id: 'lawyer', name: name.slice(0, 64) } : { id: 'local-user', name: 'Guest' };
 }
 
