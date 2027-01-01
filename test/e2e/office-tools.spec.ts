@@ -35,6 +35,25 @@ test.describe('office tools (real editor)', () => {
     await expect(page.locator('#status')).toHaveText('ready', { timeout: 60_000 });
   });
 
+  test('word: read immediately after document:opened and apply one tracked change', async ({ page }) => {
+    // Match the host. Waiting for the SDK in the test would hide a first-open race.
+    const first = await page.evaluate(
+      async ({ bytes, assistant }) => {
+        await post('document:open-buffer', { fileName: 'warehouse.docx', base64: bytes, readonly: false });
+        await post('office:configure', { assistant, review: true });
+        await post('office:tools', {});
+        return post('office:call', { name: 'doc_read', args: { from: 0, to: 400, maxChars: 20000 } });
+      },
+      { bytes: toBase64(buildDocx('North warehouse')), assistant: ASSISTANT },
+    );
+    expect(first, JSON.stringify(first)).toMatchObject({ ok: true, result: { items: [{ text: 'North warehouse' }] } });
+    const edit = await call(page, 'doc_replace_text', { find: 'North warehouse', replace: 'South warehouse' });
+    expect(edit, JSON.stringify(edit)).toMatchObject({ ok: true, edit: { status: 'pending' } });
+    const edits = await page.evaluate(() => post('office:ai-edits', {}));
+    expect(edits.edits).toHaveLength(1);
+    expect((await call(page, 'doc_find', { text: 'South warehouse' })).result.count).toBe(1);
+  });
+
   test('word: contract review colors live revisions and signs only new manual changes', async ({ page }) => {
     const body =
       '<w:p><w:r><w:t>Payment </w:t></w:r><w:del w:id="1" w:author="Prior"><w:r><w:delText>today</w:delText></w:r></w:del><w:ins w:id="2" w:author="Prior"><w:r><w:t>tomorrow</w:t></w:r></w:ins></w:p>';

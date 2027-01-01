@@ -4,6 +4,13 @@
  */
 import { getDocmentObj } from '@ranuts/shared/store';
 import { getDocumentType } from '@ranuts/shared/document-utils';
+import { getEditorContext } from '../../agent-plugin/editor-bridge';
+import {
+  getDocumentLifetimeSignal,
+  getDocumentOpenError,
+  isDocumentContentReady,
+  waitForDocumentContentReady,
+} from '../../onlyoffice/open-state';
 import { runBuilder, BuilderError, type BuilderHelperFactory } from '../builder';
 import { asAssistant, type Assistant, type AiEditView } from '../ai-edits';
 import { docHelpers, docTools } from './doc';
@@ -106,6 +113,29 @@ export interface CallResult {
   edit?: AiEditView;
 }
 
+// document:opened acknowledges construction. onDocumentReady signals content, and the full SDK
+// can finish installing later. Wait only for readiness, never retry an operation or open a history point early.
+async function waitForToolDocument(signal: AbortSignal): Promise<void> {
+  const budget = 15000;
+  const deadline = Date.now() + budget;
+  if (!getDocumentOpenError() && !isDocumentContentReady()) {
+    try {
+      await waitForDocumentContentReady(budget, signal);
+    } catch (error) {
+      if (!signal.aborted) throw error;
+    }
+  }
+  while (!signal.aborted) {
+    const failure = getDocumentOpenError();
+    if (failure) throw new ToolCallError(failure, 'DOCUMENT_OPEN_FAILED');
+    const api = getEditorContext()?.api;
+    if (isDocumentContentReady() && api?.isDocumentLoadComplete && api.isLoadFullApi) return;
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) throw new ToolCallError('The document engine is not ready', 'ENGINE_NOT_READY');
+    await new Promise((resolve) => setTimeout(resolve, Math.min(100, remaining)));
+  }
+}
+
 export async function callTool(name: string, args: unknown, options: CallOptions): Promise<CallResult> {
   const tool = BY_NAME.get(name);
   if (!tool) throw new ToolCallError(`unknown tool ${name}`, 'UNKNOWN_TOOL');
@@ -119,6 +149,9 @@ export async function callTool(name: string, args: unknown, options: CallOptions
   }
   const problem = validateArgs(tool, args ?? {});
   if (problem) throw new ToolCallError(problem, 'BAD_ARGUMENT');
+  const signal = getDocumentLifetimeSignal();
+  await waitForToolDocument(signal);
+  if (signal.aborted) throw new ToolCallError('Document closed or replaced', 'CHANGED_SINCE');
   const helpers = HELPERS[tool.category];
   try {
     const execute = (input: unknown, write: boolean): Promise<unknown> => {
